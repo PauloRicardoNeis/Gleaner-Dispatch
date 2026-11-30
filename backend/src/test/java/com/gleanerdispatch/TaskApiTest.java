@@ -1,0 +1,247 @@
+package com.gleanerdispatch;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.not;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+
+/**
+ * The task endpoints. The tests share one copy of the test config folder and one database,
+ * so each test files tasks under its own ids.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+@DirtiesContext
+class TaskApiTest {
+
+    private static final Path CONFIG_DIR = TestConfigDir.fresh();
+
+    @DynamicPropertySource
+    static void useOwnConfigDir(DynamicPropertyRegistry registry) {
+        registry.add("gleaner.config-dir", CONFIG_DIR::toString);
+    }
+
+    @Autowired
+    MockMvc mvc;
+
+    @Test
+    void listsTasksFromYamlWithFilters() throws Exception {
+        mvc.perform(get("/api/tasks"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == 'tests-billing-module')].status").value("READY"))
+                .andExpect(jsonPath("$[?(@.id == 'tests-billing-module')].workspace.baseBranch").value("main"))
+                .andExpect(jsonPath("$[?(@.id == 'tests-billing-module')].estimate.costPercent").value(6.0))
+                .andExpect(jsonPath("$[?(@.id == 'tests-billing-module')].delivery").value("PULL_REQUEST"));
+
+        mvc.perform(get("/api/tasks").param("tier", "evergreen"))
+                .andExpect(jsonPath("$[*].id", not(hasItem("tests-billing-module"))))
+                .andExpect(jsonPath("$[?(@.id == 'coverage-analysis')].every").value("PT168H"))
+                .andExpect(jsonPath("$[?(@.id == 'coverage-analysis')].spawn.routeId").value("code-default"))
+                .andExpect(jsonPath("$[?(@.id == 'coverage-analysis')].spawn.needsReview").value(true));
+
+        mvc.perform(get("/api/tasks").param("status", "running")).andExpect(jsonPath("$", hasSize(0)));
+        mvc.perform(get("/api/tasks").param("status", "bogus"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(containsString("status must be one of needs_review, ready")));
+
+        mvc.perform(get("/api/tasks/coverage-analysis"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Analyse test coverage in my-app"));
+        mvc.perform(get("/api/tasks/nope"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value(containsString("nope")));
+    }
+
+    @Test
+    void anAgentFilesATaskAndTheOwnerApprovesIt() throws Exception {
+        postTask("""
+                {"title": "Investigate the flaky login test", "kind": "code", "tier": "backlog", "rank": 30,
+                 "prompt": "Find out why LoginTest fails one run in ten.\\nWrite down what you find.",
+                 "workspace": {"repo": "~/code/my-app"}, "delivery": "pull_request",
+                 "estimate": {"costPercent": 4, "maxMinutes": 40}}
+                """)
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", "/api/tasks/investigate-the-flaky-login-test"))
+                .andExpect(jsonPath("$.id").value("investigate-the-flaky-login-test"))
+                .andExpect(jsonPath("$.status").value("NEEDS_REVIEW"))
+                .andExpect(jsonPath("$.needsReview").value(true))
+                .andExpect(jsonPath("$.source").value("API"))
+                .andExpect(jsonPath("$.routeId").value("code-default"))
+                .andExpect(jsonPath("$.workspace.baseBranch").value("main"))
+                .andExpect(jsonPath("$.estimate.maxMinutes").value(40))
+                .andExpect(jsonPath("$.createdAt").isNotEmpty());
+
+        // The YAML file is the source of truth, also for tasks filed through the API.
+        String file = Files.readString(CONFIG_DIR.resolve("tasks/investigate-the-flaky-login-test.yaml"));
+        assertThat(file).contains("title: Investigate the flaky login test")
+                .contains("prompt: |\n  Find out why LoginTest fails one run in ten.\n  Write down what you find.\n")
+                .contains("cost_percent: 4.0")
+                .contains("needs_review: true")
+                .contains("source: api");
+
+        mvc.perform(get("/api/tasks").param("status", "needs_review"))
+                .andExpect(jsonPath("$[*].id", hasItem("investigate-the-flaky-login-test")));
+
+        mvc.perform(post("/api/tasks/investigate-the-flaky-login-test/approve"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("READY"));
+        mvc.perform(post("/api/tasks/investigate-the-flaky-login-test/approve"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(containsString("it is ready (must be needs_review)")));
+        mvc.perform(get("/api/tasks").param("status", "needs_review"))
+                .andExpect(jsonPath("$[*].id", not(hasItem("investigate-the-flaky-login-test"))));
+
+        mvc.perform(post("/api/tasks/investigate-the-flaky-login-test/pause")).andExpect(jsonPath("$.status").value("PAUSED"));
+        mvc.perform(post("/api/tasks/investigate-the-flaky-login-test/resume")).andExpect(jsonPath("$.status").value("READY"));
+        mvc.perform(post("/api/tasks/investigate-the-flaky-login-test/cancel")).andExpect(jsonPath("$.status").value("CANCELLED"));
+        mvc.perform(post("/api/tasks/investigate-the-flaky-login-test/resume")).andExpect(status().isConflict());
+        mvc.perform(post("/api/tasks/nope/approve")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void needsReviewFalseStartsReadyAndAnEvergreenTemplateCanBeFiled() throws Exception {
+        postTask("""
+                {"id": "nightly-review", "title": "Review one old module", "kind": "chat", "tier": "evergreen",
+                 "prompt": "Pick one module and review it.", "every": "1d", "needsReview": false,
+                 "spawn": {"tier": "backlog", "routeId": "code-default"}}
+                """)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value("nightly-review"))
+                .andExpect(jsonPath("$.status").value("READY"))
+                .andExpect(jsonPath("$.every").value("PT24H"))
+                .andExpect(jsonPath("$.delivery").value("FILE"))
+                .andExpect(jsonPath("$.spawn.needsReview").value(true));
+
+        // A follow-up task that names its parent, as the dispatcher will file them.
+        postTask("""
+                {"title": "Fix what the review found", "kind": "chat", "prompt": "Fix it.", "parentTaskId": "nightly-review"}
+                """)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.parentTaskId").value("nightly-review"))
+                .andExpect(jsonPath("$.status").value("NEEDS_REVIEW"));
+
+        // The same title again gets the next free id.
+        postTask("""
+                {"title": "Fix what the review found", "kind": "chat", "prompt": "Fix it."}
+                """)
+                .andExpect(jsonPath("$.id").value("fix-what-the-review-found-2"));
+    }
+
+    @Test
+    void rejectsBadTasks() throws Exception {
+        postTask("""
+                {"id": "taken", "title": "First", "kind": "chat", "prompt": "Hi."}
+                """).andExpect(status().isCreated());
+        postTask("""
+                {"id": "taken", "title": "Second", "kind": "chat", "prompt": "Hi."}
+                """)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(containsString("already exists")));
+
+        postTask("""
+                {"id": "../../evil", "title": "Escape", "kind": "chat", "prompt": "Hi."}
+                """)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(containsString("id must be")));
+        assertThat(CONFIG_DIR.resolveSibling("evil.yaml")).doesNotExist();
+
+        postTask("""
+                {"title": "No such route", "kind": "chat", "prompt": "Hi.", "routeId": "nope"}
+                """)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(containsString("route 'nope' is not in routes.yaml")));
+        assertThat(CONFIG_DIR.resolve("tasks/no-such-route.yaml")).doesNotExist();
+
+        postTask("""
+                {"title": "Code without a repo", "kind": "code", "prompt": "Hi."}
+                """)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(containsString("workspace.repo is required")));
+        postTask("""
+                {"title": "Wrong kind", "kind": "poem", "prompt": "Hi."}
+                """)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(containsString("kind must be one of code, chat, asset")));
+        postTask("""
+                {"kind": "chat", "prompt": "No title."}
+                """).andExpect(status().isBadRequest());
+        postTask("""
+                {"title": "Orphan", "kind": "chat", "prompt": "Hi.", "parentTaskId": "no-such-parent"}
+                """)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(containsString("parent 'no-such-parent' is not a known task")));
+    }
+
+    @Test
+    void changingTheRankRewritesTheYamlFile() throws Exception {
+        mvc.perform(patch("/api/tasks/tests-billing-module").contentType(MediaType.APPLICATION_JSON).content("""
+                {"rank": 3}
+                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rank").value(3))
+                .andExpect(jsonPath("$.status").value("READY"));
+
+        assertThat(Files.readString(CONFIG_DIR.resolve("tasks/tests-billing-module.yaml")))
+                .contains("rank: 3                 # lower runs first within the tier")
+                .contains("tier: backlog            # scheduled | backlog | evergreen");
+
+        // coverage-analysis.yaml has no rank line, so one is added.
+        mvc.perform(patch("/api/tasks/coverage-analysis").contentType(MediaType.APPLICATION_JSON).content("""
+                {"rank": 12}
+                """))
+                .andExpect(jsonPath("$.rank").value(12));
+        assertThat(Files.readString(CONFIG_DIR.resolve("tasks/coverage-analysis.yaml"))).endsWith("\nrank: 12\n");
+
+        mvc.perform(patch("/api/tasks/tests-billing-module").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(patch("/api/tasks/nope").contentType(MediaType.APPLICATION_JSON).content("""
+                {"rank": 1}
+                """)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void listsRoutesAndExecutors() throws Exception {
+        mvc.perform(get("/api/routes"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[1].id").value("code-default"))
+                .andExpect(jsonPath("$[1].name").value("Code tasks"))
+                .andExpect(jsonPath("$[1].executors[0].id").value("claude-code-local"))
+                .andExpect(jsonPath("$[1].executors[1].id").value("codex-local"));
+
+        mvc.perform(get("/api/executors"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[0].planId").value("test-plan"))
+                .andExpect(jsonPath("$[0].type").value("CLAUDE_CODE"))
+                .andExpect(jsonPath("$[0].skills[1]").value("chat"))
+                .andExpect(jsonPath("$[1].model").value("gpt-test"));
+    }
+
+    private ResultActions postTask(String json) throws Exception {
+        return mvc.perform(post("/api/tasks").contentType(MediaType.APPLICATION_JSON).content(json));
+    }
+}
