@@ -1,0 +1,35 @@
+# Your AI plans and the usage windows each one has. Edited by hand; the backend reads it on startup.
+# Window ids are "<plan id>.<kind>", e.g. claude-max.five_hour. Use them when posting samples.
+# Plan names are guesses from the spec; fix them to match your real subscriptions.
+gleaner:
+  plans:
+    - id: claude-max
+      provider: anthropic
+      name: Claude Max 5x
+      monthly-cost: 550
+      currency: BRL
+      windows:
+        - kind: five_hour
+          length-minutes: 300
+        - kind: seven_day
+          length-minutes: 10080
+
+    - id: chatgpt-plus
+      provider: openai
+      name: ChatGPT Plus (Codex)
+      monthly-cost: 100
+      currency: BRL
+      windows:
+        - kind: five_hour
+          length-minutes: 300
+        - kind: seven_day
+          length-minutes: 10080
+
+    - id: google
+      provider: google
+      name: Google AI (plan to confirm)
+      monthly-cost: 25
+      currency: BRL
+      windows:
+        - kind: daily
+          length-minutes: 1440
