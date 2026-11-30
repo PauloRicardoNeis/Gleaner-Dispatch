@@ -15,25 +15,25 @@ Legend: `[x]` done, `[~]` built but not yet proven against the real provider or 
 - [x] 15-minute scheduler tick, event log, `/api/status`
 
 ### 2. Forecast
-- [ ] Per-plan caution settings in `plans.yaml` (percentile, start reserve, floor, protected hours)
-- [ ] Burn-rate baseline per hour of the week, learned from past samples
-- [ ] Leftover at reset as a range (p10, p50, p90), reserve that shrinks toward the reset, spendable percent
-- [ ] Cold start rule: with too little history, nothing is spendable
-- [ ] Forecast history table, and a score of each forecast against what really happened at the reset
-- [ ] Forecast endpoints
+- [x] Per-plan caution settings in `plans.yaml` (percentile, start reserve, floor, protected hours)
+- [x] Burn-rate baseline per hour of the week, learned from past samples
+- [x] Leftover at reset as a range (p10, p50, p90), reserve that shrinks toward the reset, spendable percent
+- [x] Cold start rule: with too little history, nothing is spendable
+- [x] Forecast history table, and a score of each forecast against what really happened at the reset
+- [x] Forecast endpoints
 
 ### 3. Usage collectors
-- [ ] Source chain per provider: try the best source, fall back to the next, keep the last good reading
-- [ ] Claude: OAuth usage endpoint with the Claude Code sign-in
-- [ ] Codex: `codex app-server` rate limits, falling back to session log files
-- [ ] One `source_failure` event when a source breaks, one when it recovers (no spam every tick)
+- [~] Source chain per provider: try the best source, fall back to the next, keep the last good reading
+- [~] Claude: OAuth usage endpoint with the Claude Code sign-in
+- [~] Codex: `codex app-server` rate limits, falling back to session log files
+- [~] One `source_failure` event when a source breaks, one when it recovers (no spam every tick)
 
 ### 4. Backlog
-- [ ] Task YAML files in `config/tasks/` (one-off tasks and evergreen templates)
-- [ ] Routes and executors in `config/routes.yaml`
-- [ ] Database mirror of tasks, routes, executors; task status lives in the database
-- [ ] Three tiers (scheduled, backlog, evergreen), manual rank, deadline promotion, `needs_review`
-- [ ] Task endpoints, including `POST /api/tasks` so other agents can file work
+- [x] Task YAML files in `config/tasks/` (one-off tasks and evergreen templates)
+- [x] Routes and executors in `config/routes.yaml`
+- [x] Database mirror of tasks, routes, executors; task status lives in the database
+- [x] Three tiers (scheduled, backlog, evergreen), manual rank, deadline promotion, `needs_review`
+- [x] Task endpoints, including `POST /api/tasks` so other agents can file work
 
 ### 5. Dry-run dispatcher and kill switch
 - [ ] Spendable rule per plan: every window must have room, the tightest one wins
@@ -58,8 +58,8 @@ Legend: `[x]` done, `[~]` built but not yet proven against the real provider or 
 - [ ] `status`, `tasks`, `add-task`, `pause`, `resume` against the local API
 
 ### 9. Web dashboard (React + TypeScript + Vite)
-- [ ] Project scaffold, TypeScript client generated from the backend's OpenAPI description
-- [ ] Usage page with a usage-over-time graph per window
+- [x] Project scaffold, TypeScript client generated from the backend's OpenAPI description
+- [x] Usage page with a usage-over-time graph per window
 - [ ] Forecast page: leftover range and spendable amount per plan
 - [ ] Backlog page: list, add, approve, reorder, cancel
 - [ ] Runs and events page; pause buttons
