@@ -19,13 +19,32 @@ public record PlansProperties(List<PlanConfig> plans) {
             String name,
             BigDecimal monthlyCost,
             String currency,
-            List<WindowConfig> windows) {
+            List<WindowConfig> windows,
+            CautionConfig caution) {
 
         public PlanConfig {
             windows = windows == null ? List.of() : windows;
+            caution = caution == null ? new CautionConfig(null, null, null, null) : caution;
         }
     }
 
     public record WindowConfig(String kind, Integer lengthMinutes, String limitUnit) {
+    }
+
+    /**
+     * The optional {@code caution:} block of a plan, for example
+     * {@code caution: { percentile: 10, start-reserve: 20, floor: 10, protected-hours: 6 }}.
+     * Anything left out falls back to {@link Caution#DEFAULT}.
+     */
+    public record CautionConfig(Double percentile, Double startReserve, Double floor, Double protectedHours) {
+
+        public Caution toCaution() {
+            Caution d = Caution.DEFAULT;
+            return new Caution(
+                    percentile != null ? percentile : d.percentile(),
+                    startReserve != null ? startReserve : d.startReserve(),
+                    floor != null ? floor : d.floor(),
+                    protectedHours != null ? protectedHours : d.protectedHours());
+        }
     }
 }

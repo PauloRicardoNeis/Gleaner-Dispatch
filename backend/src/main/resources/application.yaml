@@ -50,6 +50,22 @@ gleaner:
       # Fallback: read the newest rate limits from the session logs, if they are fresh enough.
       logs-enabled: true
       logs-max-age: PT30M
+  forecast:
+    # Time zone for the hour-of-week burn baseline (e.g. America/Sao_Paulo). Empty = this computer's zone.
+    zone: ""
+    # How far back the baseline looks.
+    history-days: 56
+    # Cold start: nothing is spendable until a window has this much history, in time covered and in sample pairs.
+    min-history: PT24H
+    min-pairs: 12
+    # Nothing is spendable when the latest reading is older than this many scheduler ticks.
+    stale-after-ticks: 2
+    # A drop in used percent of more than this many points between two readings counts as a reset.
+    reset-drop-percent: 5
+    # A reported reset time that moves by more than this counts as a new cycle.
+    reset-shift-tolerance: PT10M
+    # A forecast is only scored when a reading exists this close before its reset.
+    score-max-gap: PT1H
 
 springdoc:
   swagger-ui:
