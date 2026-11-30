@@ -1,0 +1,16 @@
+id: tests-billing-module
+title: Write unit tests for the billing module
+tier: backlog            # scheduled | backlog | evergreen
+rank: 20                 # lower runs first within the tier
+kind: code               # code | chat | asset
+prompt: |
+  Add JUnit tests for src/main/java/app/billing. Aim for the untested
+  branches listed in coverage/report.txt. Do not change production code.
+workspace:
+  repo: ~/code/my-app
+  base_branch: main
+delivery: pull_request   # branch | commit | pull_request | cloud_agent | file
+estimate:
+  cost_percent: 6        # share of a weekly window, refined from past runs
+  max_minutes: 45
+route: code-default      # which executors may take it

@@ -66,6 +66,19 @@ gleaner:
     reset-shift-tolerance: PT10M
     # A forecast is only scored when a reading exists this close before its reset.
     score-max-gap: PT1H
+  backlog:
+    # Tasks are YAML files in <config-dir>/tasks, routes and executors in <config-dir>/routes.yaml.
+    # See docs/tasks.md. The values below fill in what a task file leaves out.
+    # A scheduled task whose deadline is closer than this jumps to the front of the queue.
+    deadline-promotion: PT48H
+    default-rank: 100
+    # Estimated cost of one run, as a share of a weekly window, and its time limit.
+    default-cost-percent: 5
+    default-max-minutes: 30
+    # The route of a task that names none, by kind.
+    default-routes:
+      code: code-default
+      chat: chat-default
 
 springdoc:
   swagger-ui:

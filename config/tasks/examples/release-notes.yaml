@@ -1,0 +1,20 @@
+# Example of a scheduled task: finite work with a soft deadline.
+# Files in this examples/ folder are never read. To use one, copy it to config/tasks/,
+# edit it, and remove the "enabled: false" line (or set it to true).
+enabled: false
+
+id: release-notes
+title: Draft release notes for the December release
+tier: scheduled          # runs before backlog and evergreen tasks
+rank: 10
+deadline: 2026-12-15     # soft; within 48 hours of it the task jumps to the front of the queue
+kind: chat
+prompt: |
+  Read the git log since the last tag and write release notes in Markdown:
+  new features first, then fixes, one line each.
+workspace:
+  repo: ~/code/my-app
+estimate:
+  cost_percent: 2
+  max_minutes: 15
+route: chat-default
