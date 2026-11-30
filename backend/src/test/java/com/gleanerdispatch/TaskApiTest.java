@@ -222,6 +222,46 @@ class TaskApiTest {
                 """)).andExpect(status().isNotFound());
     }
 
+    /** Requests that fail validation get a problem detail whose {@code detail} names the field. */
+    @Test
+    void validationErrorsSayWhichFieldIsWrong() throws Exception {
+        postTask("""
+                {"title": "  ", "kind": "chat", "prompt": "Hi."}
+                """)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.title").value("Bad Request"))
+                .andExpect(jsonPath("$.detail").value("title must not be blank"));
+        postTask("""
+                {"kind": "code", "workspace": {"repo": ""}}
+                """)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail")
+                        .value("prompt must not be blank; title must not be blank; workspace.repo must not be blank"));
+        mvc.perform(patch("/api/tasks/tests-billing-module").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("rank is required"));
+        postTask("this is not JSON")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(containsString("The request body could not be read as JSON")));
+
+        mvc.perform(get("/api/dispatch/decisions").param("limit", "0"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("limit must be at least 1"));
+        mvc.perform(get("/api/dispatch/decisions").param("limit", "5001"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("limit must be at most 5000"));
+        mvc.perform(get("/api/dispatch/decisions").param("limit", "many"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("limit must be a whole number, got 'many'"));
+        mvc.perform(get("/api/dispatch/decisions").param("since", "yesterday"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(containsString("since must be a time")));
+        mvc.perform(get("/api/usage/windows/test-plan.five_hour/samples").param("limit", "0"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("limit must be at least 1"));
+    }
+
     @Test
     void listsRoutesAndExecutors() throws Exception {
         mvc.perform(get("/api/routes"))

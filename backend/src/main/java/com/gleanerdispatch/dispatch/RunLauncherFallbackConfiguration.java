@@ -10,8 +10,10 @@ import com.gleanerdispatch.backlog.Executor;
 import com.gleanerdispatch.backlog.Task;
 
 /**
- * Supplies a {@link RunLauncher} that starts nothing when the app has no real one. It is
- * listed in {@code META-INF/spring/...AutoConfiguration.imports} so that Spring looks at it
+ * Supplies a {@link RunLauncher} that starts nothing when the app has no real one. The app
+ * has one ({@link RunnerRunLauncher}), so this is only a safety net: it takes over if that
+ * bean is ever removed or switched off, and live mode then records "runner not connected"
+ * instead of failing to start. It is listed in {@code META-INF/spring/...AutoConfiguration.imports} so that Spring looks at it
  * after all the app's own beans: any other {@code RunLauncher} bean wins.
  */
 @AutoConfiguration

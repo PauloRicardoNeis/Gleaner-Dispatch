@@ -81,13 +81,24 @@ gleaner:
       chat: chat-default
   dispatch:
     # dry-run: only write "would run X on Y" to the event log and the decision table, start nothing.
-    # live: hand the chosen tasks to the runner. See docs/dispatch.md.
+    # live: start the chosen tasks on the runner, which launches real agents that spend real quota.
+    # Read "Switching to live mode" in docs/dispatch.md first.
     mode: dry-run
     # A plan's shorter windows (the 5-hour cap inside the weekly one) must each have at least this
     # much spendable, in percent of that window, before the plan gets any work.
     short-window-min-spendable: 10
     # Rows of the dispatch_decision table older than this are deleted (ISO-8601, P14D = 14 days).
     keep-decisions: P14D
+    # While a run is going, the usage of its plan is read this often (PT2M = every 2 minutes) ...
+    overrun-check-interval: PT2M
+    # ... and the run is stopped when the plan's longest window has risen by more than this many
+    # times the run's estimate since it started. Your own use of the plan in that time counts too.
+    overrun-factor: 1.5
+    # Measured costs of past runs change a task's estimate once this many runs exist. Your own
+    # guess (estimate.cost_percent) then counts as this many runs in the average.
+    estimate-min-runs: 3
+    # The most follow-up tasks one run of a template with output.spawn_tasks may file.
+    max-spawned-tasks: 5
   runner:
     # The runner launches CLI agents and holds the sign-ins. See docs/runner.md.
     # How many runs may work at the same time; more wait as "queued". (One run per plan is a separate rule.)

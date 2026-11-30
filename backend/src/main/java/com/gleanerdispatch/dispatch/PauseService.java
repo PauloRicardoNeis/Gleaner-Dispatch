@@ -15,10 +15,15 @@ import com.gleanerdispatch.store.PauseRepository;
 import com.gleanerdispatch.store.PlanRepository;
 
 /**
- * The kill switch: pause everything, or one plan. A pause stops the dispatcher from handing
- * out new work; it is stored in the database, so it is still on after a restart. Each real
- * change writes a {@code pause} or {@code resume} event; pausing what is already paused only
- * updates the reason.
+ * The kill switch: pause everything, or one plan. A pause does two things. It stops the
+ * dispatcher from handing out new work, and it stops work that is already going: pausing
+ * everything cancels every active run, pausing a plan cancels that plan's active run. The
+ * tasks of those runs go back to {@code ready} and are picked up again after the pause is
+ * lifted; each cancelled run writes its own {@code run_finished} event.
+ *
+ * <p>A pause is stored in the database, so it is still on after a restart. Each real change
+ * writes a {@code pause} or {@code resume} event; pausing what is already paused only updates
+ * the reason (and still stops a run that the owner started by hand in the meantime).
  */
 @Service
 public class PauseService {
@@ -26,16 +31,22 @@ public class PauseService {
     private final PauseRepository pauses;
     private final PlanRepository plans;
     private final EventRepository events;
+    private final RunService runs;
     private final Clock clock;
 
-    public PauseService(PauseRepository pauses, PlanRepository plans, EventRepository events, Clock clock) {
+    public PauseService(PauseRepository pauses, PlanRepository plans, EventRepository events, RunService runs,
+            Clock clock) {
         this.pauses = pauses;
         this.plans = plans;
         this.events = events;
+        this.runs = runs;
         this.clock = clock;
     }
 
-    /** Stops all dispatch until {@link #resumeAll()}. Pauses of single plans are kept as they are. */
+    /**
+     * Stops all dispatch until {@link #resumeAll()} and cancels every active run. Pauses of
+     * single plans are kept as they are.
+     */
     public Pause pauseAll(String reason) {
         return pause(Pause.ALL, "everything", reason);
     }
@@ -49,7 +60,11 @@ public class PauseService {
         return resume(Pause.ALL, "everything");
     }
 
-    /** @throws UnknownPlanException when there is no such plan */
+    /**
+     * Stops dispatch to one plan and cancels the run that is active on it, if any.
+     *
+     * @throws UnknownPlanException when there is no such plan
+     */
     public Pause pausePlan(String planId, String reason) {
         requirePlan(planId);
         return pause(planId, "plan " + planId, reason);
@@ -100,9 +115,14 @@ public class PauseService {
         String cleanReason = reason == null || reason.isBlank() ? null : reason.trim();
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         boolean wasPaused = pauses.find(scope).isPresent();
+        // The pause is stored first, so the dispatcher starts nothing new while the runs are being stopped.
         pauses.upsert(scope, now, cleanReason);
+        int cancelled = runs.cancelBecausePaused(Pause.ALL.equals(scope) ? null : scope);
+        String stopped = cancelled == 0 ? "" : "; stopped %d active run(s)".formatted(cancelled);
         if (!wasPaused) {
-            events.append(now, "pause", "paused " + what + (cleanReason == null ? "" : ": " + cleanReason));
+            events.append(now, "pause", "paused " + what + (cleanReason == null ? "" : ": " + cleanReason) + stopped);
+        } else if (cancelled > 0) {
+            events.append(now, "pause", what + " is paused" + stopped);
         }
         return pauses.find(scope).orElseThrow();
     }

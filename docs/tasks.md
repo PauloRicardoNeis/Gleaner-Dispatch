@@ -58,6 +58,55 @@ output:
     needs_review: true   # you approve spawned tasks before they run
 ```
 
+### Follow-up tasks from a template
+
+A task with `output.spawn_tasks` files new tasks from its answer. It must deliver a written
+answer (`kind: chat`, delivery `file`).
+
+1. When a run of it starts, a short instruction is added to the end of the prompt (the run's
+   stored `prompt` shows it). It tells the agent to end its answer with one fenced YAML block
+   that holds a list of tasks in exactly this shape:
+
+   ````
+   ```yaml
+   - title: One line that says what to do
+     kind: code               # code or chat
+     prompt: |
+       The full instructions for the agent that will do the task.
+     workspace:               # code tasks only; left out, the template's workspace is used
+       repo: /path/to/the/repository
+       base_branch: main
+     delivery: pull_request   # code tasks only
+     estimate:
+       cost_percent: 5
+       max_minutes: 30
+   ```
+   ````
+
+2. After a **successful** run the answer in `data/outbox` is read. Accepted: blocks marked
+   `yaml` in a markdown answer (blocks with no language only when none is marked `yaml`), or an
+   answer that is YAML as a whole. Inside: a list of tasks, several documents separated by
+   `---`, a single task, or `tasks:` with a list.
+3. Each task is filed like a task sent to `POST /api/tasks`: it gets a file in `config/tasks`,
+   `source: api` and `parent: <the template's id>`. Tier, route and `needs_review` always come
+   from the template's `output.spawn_tasks`, whatever the answer says. By default the new tasks
+   wait as `needs_review` until you approve them.
+
+The limits, because the answer is text written by a model:
+
+- An entry that is not a valid task (no title, unknown kind, unknown key, a code task with no
+  repository) is skipped with a `spawn_error` event that says why. The other entries are filed.
+- At most `gleaner.dispatch.max-spawned-tasks` (5) tasks per run; the rest are dropped with
+  one `spawn_error` event.
+- A follow-up task can never be evergreen or file tasks itself: `every` and `output` in an
+  entry make it invalid, and only the fields shown above (plus `id`, `rank`, `deadline`) are read.
+- If the template already filed a task with the same title that is still open, it is not filed
+  again (`spawn_skipped` event).
+- An answer with no YAML task list writes one `spawn_error` event; the run still counts as
+  succeeded. An empty list (`[]`) is fine and means "nothing to do".
+
+Every filed task writes a `task_spawned` event.
+
 A scheduled task (finite, with a soft deadline):
 
 ```yaml
@@ -84,7 +133,7 @@ A key that is not in this table is an error, so typos are caught.
 | `workspace.repo` | path | required for `code` | The repository (or folder) the agent works in. |
 | `workspace.base_branch` | branch name | `main` | The branch new work starts from. |
 | `delivery` | `branch`, `commit`, `pull_request`, `cloud_agent`, `file` | `branch` for code, `file` otherwise | How the result reaches you. Code tasks use one of the first four; chat and asset tasks always use `file` (the outbox). |
-| `estimate.cost_percent` | number, above 0 up to 100 | `5` | Your guess of the cost of one run, as a share of a weekly window. |
+| `estimate.cost_percent` | number, above 0 up to 100 | `5` | Your guess of the cost of one run, as a share of a weekly window. The dispatcher refines it from past runs without changing the file, see [dispatch.md](dispatch.md). |
 | `estimate.max_minutes` | whole number, at least 1 | `30` | Wall-clock limit for one run. |
 | `route` | a route id from `routes.yaml` | `code-default` for code, `chat-default` for chat, none for asset | Which executors may take the task. |
 | `deadline` | `2026-12-15` or `2026-12-15T18:00:00Z` | none | Soft deadline. A bare date means 00:00 UTC that day. Within 48 hours of it (or past it) a `scheduled` task jumps to the front of the queue. |
@@ -191,6 +240,7 @@ an ISO-8601 duration (`PT168H` for `7d`).
 | --- | --- |
 | `GET /api/tasks?status=&tier=` | Tasks in tier, rank and creation order. Without `status`, everything except `removed`. |
 | `GET /api/tasks/{id}` | One task |
+| `GET /api/tasks/{id}/estimate` | What the dispatcher expects one run to cost, and where the number comes from |
 | `POST /api/tasks` | File a task. Writes `config/tasks/<id>.yaml`. Starts as `needs_review` unless `"needsReview": false`. |
 | `POST /api/tasks/{id}/approve` | `needs_review` to `ready` |
 | `POST /api/tasks/{id}/cancel` | To `cancelled` (not while running) |
@@ -222,5 +272,6 @@ Only `title`, `kind` and `prompt` are required (and `workspace.repo` for code). 
 `id` (made from the title when left out), `deadline`, `every`, `needsReview`, `parentTaskId`,
 and `spawn` with `tier`, `routeId`, `needsReview`.
 
-Errors are JSON problem details: 400 for a bad field (the `detail` says which), 404 for an
+Errors are JSON problem details: 400 for a bad or missing field (the `detail` names it, for
+example `title must not be blank`), 404 for an
 unknown task, 409 when the id is taken or the action does not fit the task's status.

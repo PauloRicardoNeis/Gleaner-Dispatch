@@ -5,6 +5,7 @@
 #
 #   FAKE_SLEEP     start a child process and hang forever (for the timeout and cancel tests)
 #   FAKE_FAIL      print an error result and exit with code 1
+#   FAKE_SPAWN     answer with a YAML list of follow-up tasks (for the spawn tests)
 #   FAKE_NOCHANGE  finish fine without touching any file
 #   FAKE_COMMIT    write gleaner-fake.txt and commit it itself, as a real agent may
 #   (anything else) write the prompt to gleaner-fake.txt and leave it uncommitted
@@ -25,6 +26,12 @@ case "$prompt" in
     echo "fake claude: something broke" >&2
     printf '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"The fake agent failed on purpose.","num_turns":1}\n'
     exit 1
+    ;;
+*FAKE_SPAWN*)
+    # A markdown answer that ends with a YAML list of follow-up tasks: two good ones and one bad one.
+    printf '{"type":"result","subtype":"success","is_error":false,"result":"%s","num_turns":2,"permission_denials":[]}\n' \
+        'Two areas need work.\n\n```yaml\n- title: Write tests for billing\n  kind: chat\n  prompt: |\n    List the missing tests for billing.\n    Be brief.\n  estimate:\n    cost_percent: 3\n- title: Broken entry\n  kind: poem\n  prompt: Hi.\n- title: Explain the flaky login test\n  kind: chat\n  prompt: Find out why LoginTest fails.\n```\n\nThat is all.'
+    exit 0
     ;;
 *FAKE_NOCHANGE*)
     ;;

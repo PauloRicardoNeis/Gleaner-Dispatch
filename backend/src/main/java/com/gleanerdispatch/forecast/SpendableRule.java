@@ -1,6 +1,9 @@
 package com.gleanerdispatch.forecast;
 
+import java.util.List;
+
 import com.gleanerdispatch.usage.Caution;
+import com.gleanerdispatch.usage.UsageWindow;
 
 /**
  * Turns a leftover forecast into the amount the app may spend, using the plan's caution settings:
@@ -10,7 +13,8 @@ import com.gleanerdispatch.usage.Caution;
  * spendable(t) = max(0, leftover at the caution percentile - reserve(t))
  * </pre>
  *
- * and nothing is spendable inside the plan's protected last hours.
+ * and nothing is spendable inside the plan's protected last hours. Those hours are about the
+ * plan's longest window only ("no dispatch in the last 6 h of the week"): see {@link #forWindow}.
  */
 public final class SpendableRule {
 
@@ -29,6 +33,20 @@ public final class SpendableRule {
                 ? 1
                 : Math.min(1, Math.max(0, hoursToReset / windowHours));
         return caution.floor() + (caution.startReserve() - caution.floor()) * shareLeft;
+    }
+
+    /**
+     * The plan's caution as it applies to one of its windows: unchanged for the plan's longest
+     * window, and with the protected hours switched off for every other one. Without this a
+     * 5-hour window with {@code protected-hours: 6} would be protected all the time and the
+     * plan could never spend. A window with unknown length is never the longest, so it is
+     * never protected.
+     */
+    public static Caution forWindow(Caution planCaution, UsageWindow window, List<UsageWindow> planWindows) {
+        boolean longest = UsageWindow.longest(planWindows).map(w -> w.id().equals(window.id())).orElse(false);
+        return longest || planCaution.protectedHours() == 0
+                ? planCaution
+                : new Caution(planCaution.percentile(), planCaution.startReserve(), planCaution.floor(), 0);
     }
 
     /** True in the last {@code protected-hours} before the reset, when the plan is left to its owner. */

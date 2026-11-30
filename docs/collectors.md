@@ -39,6 +39,17 @@ Code: `backend/src/main/java/com/gleanerdispatch/runner/collectors/`. Start read
 tick, `ABSENT`, `WORKING`, `BROKEN`), its last good reading time and its last error. This state is
 kept in memory, so after a restart a source that is still broken is reported once more.
 
+### Readings between ticks
+
+Around a run the app does not wait for the next tick. `PlanUsageReader` asks the collector of the
+run's plan for a reading right before the run starts, every 2 minutes while it is going
+(`gleaner.dispatch.overrun-check-interval`) and right after it ends. It calls the same collector,
+so the sources are tried in the same order, a broken source is reported the same way, and the
+readings are stored as ordinary samples. A collector reads every plan of its provider in one go;
+all of those readings are kept. A plan with no collector gets no extra readings: the run then
+carries the latest stored one, however old. See "Usage before and after" in
+[runner.md](runner.md).
+
 ## Claude
 
 `GET https://api.anthropic.com/api/oauth/usage` with two headers:

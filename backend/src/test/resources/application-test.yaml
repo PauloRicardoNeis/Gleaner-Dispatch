@@ -5,6 +5,9 @@ gleaner:
   scheduler:
     # Tests call MainLoop.tick() themselves; keep the timer out of the way.
     initial-delay: PT24H
+  dispatch:
+    # Tests call RunService.stopOverruns() themselves; keep this timer out of the way too.
+    overrun-check-interval: PT24H
   collectors:
     # Tests never touch the real sign-ins or the network; a test that needs a collector builds its own.
     claude:

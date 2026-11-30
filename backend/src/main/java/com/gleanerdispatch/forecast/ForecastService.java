@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 
 import com.gleanerdispatch.store.ForecastRepository;
 import com.gleanerdispatch.store.PlanRepository;
+import com.gleanerdispatch.store.RunRepository;
 import com.gleanerdispatch.store.UsageSampleRepository;
 import com.gleanerdispatch.store.UsageWindowRepository;
 import com.gleanerdispatch.usage.Caution;
@@ -46,18 +47,20 @@ public class ForecastService {
     private final UsageWindowRepository windows;
     private final UsageSampleRepository samples;
     private final ForecastRepository forecasts;
+    private final RunRepository runs;
     private final ForecastProperties settings;
     private final ForecastCalculator calculator;
     private final Duration freshFor;
     private final Clock clock;
 
     public ForecastService(PlanRepository plans, UsageWindowRepository windows, UsageSampleRepository samples,
-            ForecastRepository forecasts, ForecastProperties settings,
+            ForecastRepository forecasts, RunRepository runs, ForecastProperties settings,
             @Value("${gleaner.scheduler.tick-interval}") Duration tickInterval, Clock clock) {
         this.plans = plans;
         this.windows = windows;
         this.samples = samples;
         this.forecasts = forecasts;
+        this.runs = runs;
         this.settings = settings;
         this.calculator = new ForecastCalculator(settings, tickInterval);
         this.freshFor = tickInterval.multipliedBy(settings.staleAfterTicks());
@@ -72,10 +75,14 @@ public class ForecastService {
     public void refresh() {
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         Map<String, Caution> cautionByPlan = plans.findAll().stream().collect(Collectors.toMap(Plan::id, Plan::caution));
+        List<UsageWindow> allWindows = windows.findAll();
+        Map<String, List<UsageWindow>> windowsByPlan = allWindows.stream().collect(Collectors.groupingBy(UsageWindow::planId));
         int stored = 0;
-        for (UsageWindow window : windows.findAll()) {
+        for (UsageWindow window : allWindows) {
             try {
-                Caution caution = cautionByPlan.getOrDefault(window.planId(), Caution.DEFAULT);
+                // The protected last hours count for the plan's longest window only.
+                Caution caution = SpendableRule.forWindow(cautionByPlan.getOrDefault(window.planId(), Caution.DEFAULT),
+                        window, windowsByPlan.get(window.planId()));
                 if (forecastWindow(window, caution, now).isPresent()) {
                     stored++;
                 }
@@ -96,23 +103,19 @@ public class ForecastService {
             return Optional.empty();
         }
         List<Cycle> cycles = Cycles.split(history, settings.resetDropPercent(), settings.resetShiftTolerance());
-        List<BurnSpan> spans = excludeOwnRuns(window, Cycles.burnSpans(cycles));
+        List<BurnSpan> spans = excludeOwnRuns(window, Cycles.burnSpans(cycles), since);
         return calculator.calculate(window, caution, cycles, spans, now)
                 .map(forecast -> forecast.withId(forecasts.insert(forecast)));
     }
 
     /**
-     * HOOK for slice 7 ("Forecast excludes usage the app itself caused"). The baseline should
-     * describe the owner's own burn, not work this app dispatched: otherwise every run makes
-     * the plan look busier and the app talks itself out of spending. There are no runs yet,
-     * so today every span passes through unchanged.
-     *
-     * <p>When the {@code run} table exists: for each span that overlaps a run on this window's
-     * plan, subtract the usage that run caused (its usage after minus before) from the span's
-     * {@code burnPercent}, never going below zero, and return the adjusted list.
+     * The baseline should describe the owner's own burn, not work this app dispatched:
+     * otherwise every run makes the plan look busier and the app talks itself out of spending.
+     * So every span that overlaps one of the app's runs on this window's plan is left out
+     * ({@link OwnRuns}). A run that is still going counts up to now.
      */
-    private List<BurnSpan> excludeOwnRuns(UsageWindow window, List<BurnSpan> spans) {
-        return spans;
+    private List<BurnSpan> excludeOwnRuns(UsageWindow window, List<BurnSpan> spans, Instant since) {
+        return OwnRuns.exclude(spans, runs.findIntervalsByPlan(window.planId(), since));
     }
 
     /**

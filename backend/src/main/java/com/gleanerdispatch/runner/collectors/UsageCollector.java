@@ -23,4 +23,14 @@ public interface UsageCollector {
      * once, and its recovery once.
      */
     List<NewUsageSample> collect() throws Exception;
+
+    /**
+     * True when this collector reads the usage of plans with this {@code provider} value in
+     * plans.yaml (for example {@code anthropic}). {@link PlanUsageReader} uses it to ask for
+     * one plan's reading between ticks, right before and after a run. The default is false:
+     * such a collector is only asked on the scheduler's tick.
+     */
+    default boolean readsProvider(String provider) {
+        return false;
+    }
 }

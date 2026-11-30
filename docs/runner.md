@@ -8,8 +8,9 @@ So far one tool is supported: **Claude Code**, run headless (`claude -p`) with t
 already have on this computer. Codex and the cloud agents come later; a run on one of those fails
 at once with "no executor for type CODEX yet".
 
-Nothing in this slice starts runs on its own. Until the dispatcher is connected (slice 7), the only
-way to start a run is the manual trigger `POST /api/tasks/{id}/run-now`.
+Runs are started by the dispatcher in live mode (see [dispatch.md](dispatch.md)) and by the manual
+trigger `POST /api/tasks/{id}/run-now`. In dry-run mode, the default, only the manual trigger starts
+anything.
 
 ## How it is built
 
@@ -45,14 +46,54 @@ dispatch/RunService  ── RunJob ──────────────►
 | The agent finishes and the work is delivered | `succeeded` | `done` (evergreen: back to `ready`) | `run_finished` |
 | The agent fails, or changed nothing | `failed` | `failed` | `run_finished` |
 | It runs longer than `max_minutes` | `timed_out` | `failed` | `run_finished` |
-| You cancel it | `cancelled` | `failed` | `run_finished` |
+| You cancel it (`POST /api/runs/{id}/cancel`) | `cancelled` | `failed` | `run_finished` |
+| Its plan, or everything, is paused | `cancelled` | back to `ready` | `run_finished` |
+| It costs more than 1.5x its estimate | `cancelled`, message `Stopped: used X%, estimate was Y%` | `failed` | `run_stopped`, `run_finished` |
 
-A failed task stays `failed` until you `resume` it (back to `ready`) or cancel it. The run's
-`message` always says in a sentence or two what happened and where the work is.
+A failed task stays `failed` until you `resume` it (back to `ready`) or cancel it. That is on
+purpose for a run you cancelled or that overran: otherwise the next tick would start it again. A
+run stopped by a pause is different: nothing is wrong with the task, so it is `ready` again and
+runs after the pause is lifted. An evergreen template never stays `failed`; it goes back to
+`ready` and waits `every`. The run's `message` always says in a sentence or two what happened and
+where the work is.
 
-Each run stores the used percent of every window of its plan at the start and at the end
-(`usageBefore`, `usageAfter`). These are the latest readings in the database, so they can be up to
-one scheduler tick old; each entry carries the time of its reading.
+### Usage before and after, and what a run cost
+
+Right before a run starts and right after it ends, the plan's usage is read **from its collector**
+(`PlanUsageReader`, which calls the same collector the scheduler uses, with the same source order;
+see [collectors.md](collectors.md)). The readings are stored as ordinary usage samples and copied
+onto the run as `usageBefore` and `usageAfter`, one entry per window with the time of the reading.
+If the plan has no working collector (you type its readings in by hand, or the provider is
+switched off), the latest stored reading is used instead, however old it is.
+
+Each run also stores
+
+- `estimatePercent`: what it was expected to cost when it started (see "Estimates learned from
+  runs" in [dispatch.md](dispatch.md)),
+- `costWindowId`: the plan's longest window, which costs are a percentage of,
+- `actualCostPercent`: how far that window rose between the two readings.
+
+The cost is left empty rather than guessed when the readings do not bracket the run: one is
+missing, the first is more than 5 minutes older than the start of the run, the second is more than
+5 minutes older than its end or not newer than the first, usage went down (the window reset), or
+nothing rose at all. On a plan without a working collector that means "never measured".
+
+### The 1.5x stop
+
+While a run is active, the plan's usage is read every `gleaner.dispatch.overrun-check-interval`
+(2 minutes). If the plan's longest window has risen, since the reading at the start of the run, by
+more than `overrun-factor` (1.5) times the run's estimate, the run is cancelled. Its message
+starts with `Stopped: used 9.4%, estimate was 6%`, a `run_stopped` event is written, and the task
+is left `failed` for you to look at (raise the estimate, split the task, or `resume` it).
+
+**Your own use counts too.** The meter shows what was spent on the plan, not by whom. If you work
+on the same plan while a run is going, your usage raises the meter as well and can stop the run.
+That errs on the safe side: the app backs off when the plan is being used faster than expected.
+
+A run cannot be checked when the rise cannot be measured (same rules as for the cost above); it
+is then only held by its time limit. If no window of the plan has a known length, the window that
+rose most is compared with the limit. Reading usage every 2 minutes only happens while a run is
+active.
 
 If the app stops while a run is in progress, the agent is killed with it. On the next start the run
 is marked `failed` with "interrupted by restart" and its task goes to `failed`.
@@ -95,13 +136,14 @@ Asset tasks are not supported yet.
 | No "skip permissions" | `--dangerously-skip-permissions` and the `bypassPermissions` mode are refused at startup, even if someone puts them in the settings. | `ClaudeCodeExecutor.command` |
 | No API keys or .env files | The agent's process gets only the environment variables on `env-passthrough` (PATH, HOME and a few more). Nothing is copied into the worktree: it holds only what git tracks, so untracked files such as `.env` are simply not there. | `runAgent` |
 | Wall-clock timeout | `max_minutes` of the task. When it passes, the agent's whole process tree is stopped (frozen so nothing new can start, asked to end, killed after `kill-grace`) and the run ends as `timed_out`. | `Runner`, `ProcessTree` |
+| Stop at 1.5x the cost estimate | Usage is read every 2 minutes while a run is active; a run during which the plan's longest window rose by more than 1.5 times its estimate is cancelled. See "The 1.5x stop". | `RunService.stopOverruns` |
 | One run per plan | `RunService.start` refuses a second run on a plan with an active one (HTTP 409 for run-now). | `RunService` |
 | Output is a branch or draft PR; nothing merges | Pull requests are always opened with `--draft`. There is no code that merges. | `openDraftPullRequest` |
 | Untrusted input runs read-only | Chat tasks have web tools but no way to write or run anything, in an empty folder. Code tasks have no web tools by default. | `chat-tools`, `allowed-tools` |
-| Kill switch | `RunService.cancelAll()` stops every run; `POST /api/runs/{id}/cancel` stops one. The "pause everything" control itself belongs to the dispatcher slice. | `RunService` |
+| Kill switch | "Pause everything" cancels every active run and "pause one plan" cancels that plan's run; the tasks go back to `ready`. `POST /api/runs/{id}/cancel` stops one run. | `PauseService`, `RunService.cancelBecausePaused` |
 | Audit | The `run` row keeps the prompt as sent, both usage readings and the result link; the transcript keeps every line the agent printed and every git command the runner ran. | `RunRepository`, `Transcript` |
 
-Not in this slice: stopping a run at 1.5× its cost estimate (slice 7), and containers.
+Not built: containers.
 
 Things to know that the guardrails do **not** cover:
 
