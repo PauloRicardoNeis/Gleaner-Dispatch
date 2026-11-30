@@ -2,74 +2,109 @@
 
 Spends the AI subscription quota you would otherwise waste. It watches how much of each plan's
 usage window (Claude 5-hour and weekly limits, Codex limits, ...) you have used, forecasts what will
-be left at the next reset, and hands leftover capacity to low-priority and evergreen tasks.
+be left at the next reset, and hands leftover capacity to low-priority and evergreen tasks that run
+as headless coding agents on their own git branch.
 
-This is milestone 1, the **usage tracker**: the backend stores usage samples for every window in
-`config/plans.yaml`, and a scheduler ticks every 15 minutes. Collectors that read usage
-automatically, the forecast and the dispatcher come next.
+One Java process on your computer does all of it. Every 15 minutes it runs one pass of the loop:
+
+1. **Collect**: read usage from each provider with the sign-ins already on this computer.
+2. **Forecast**: predict the leftover at the next reset and how much of it is safe to spend now.
+3. **Backlog**: re-read the task files in `config/tasks/`.
+4. **Dispatch**: pick tasks that fit the spare capacity. By default this is a **dry run**: it only
+   writes down what it would start.
+5. **Run** (live mode only): start the agent in a fresh git worktree, with a time limit and an
+   allowlist of tools, and deliver a branch, a draft pull request or a file.
+
+The full design is in the [MVP spec](https://claude.ai/artifact/JFd5XPJo5btWr2RVFZx86N). What is
+built and what is left is in [docs/TODO.md](docs/TODO.md).
 
 ## Run it
 
 You need **Java 21** (a JDK, for example [Temurin 21](https://adoptium.net/temurin/releases/?version=21)).
-Nothing else: the Gradle wrapper downloads Gradle and all libraries on the first run.
+For the web dashboard you also need **Node 22**, only at build time.
 
 ```bash
 cd backend
-./gradlew bootRun        # Windows: gradlew.bat bootRun
+./gradlew build -PwithFrontend                           # Windows: gradlew.bat build -PwithFrontend
+java -jar build/libs/gleaner-dispatch-0.1.0-SNAPSHOT.jar
 ```
 
-When the log says `Started GleanerDispatchApplication`, open:
+Then open:
 
-- http://localhost:8080/swagger-ui.html to see and try every endpoint in the browser
-- http://localhost:8080/api/status for every plan, its windows and the latest reading of each
+- http://localhost:8080/ for the dashboard (Usage, Forecast, Backlog, Runs, Settings)
+- http://localhost:8080/swagger-ui.html to see and try every API endpoint
 
-Stop it with Ctrl+C. Data stays in `data/gleaner.db` (a SQLite file, not in Git).
-
-Other commands, all from `backend/`:
-
-| Command | What it does |
-| --- | --- |
-| `./gradlew test` | Runs the tests |
-| `./gradlew build` | Tests, then builds `build/libs/gleaner-dispatch-0.1.0-SNAPSHOT.jar` |
-| `java -jar build/libs/gleaner-dispatch-0.1.0-SNAPSHOT.jar` | Runs the built app without Gradle |
+Without Node, leave out `-PwithFrontend`: the backend builds and runs the same, with the API and
+the command line but no dashboard. Stop it with Ctrl+C. Data stays in `data/` (a SQLite file, run
+transcripts, the outbox; not in Git). The API listens on 127.0.0.1 only, since there is no login.
 
 In IntelliJ IDEA: File → Open → pick the `backend` folder, then run `GleanerDispatchApplication`.
 
-## Try it
+## First steps on your computer
 
-Record a reading by hand (the Swagger page does the same with a form):
+Nothing here has been checked against real accounts yet; these steps are that check.
+
+1. **Fix your plans.** `config/plans.yaml` lists plans, their windows and the caution settings.
+   The plan names in it are guesses.
+2. **Check the automatic readings.** Start the app, wait for the first tick (10 seconds), then run
+   `./gleaner collectors` and `./gleaner status`. The checklist in
+   [docs/collectors.md](docs/collectors.md) covers what to do when a source says broken.
+3. **Let it watch for a day.** The forecast is in "cold start" until a window has 24 hours of
+   readings, and nothing is spendable until then.
+4. **Add tasks.** Copy a file from `config/tasks/examples/` to `config/tasks/` and edit it, or use
+   the Backlog page or `./gleaner add-task`. See [docs/tasks.md](docs/tasks.md).
+5. **Try one run by hand.** `./gleaner run-now <task id>` starts a real agent run regardless of the
+   forecast, on a new branch `gleaner/<task>-<run>`. Follow the walkthrough in
+   [docs/runner.md](docs/runner.md).
+6. **Watch the dry run.** The Runs page and `./gleaner dispatch` show what the dispatcher would
+   start and why it skips the rest.
+7. **Go live** when the dry run looks sensible: set `gleaner.dispatch.mode: live` in
+   `backend/src/main/resources/application.yaml` (or start with `--gleaner.dispatch.mode=live`).
+   `./gleaner pause` or the Pause button in the dashboard stops everything.
+
+## Command line
+
+With the backend running, `./gleaner` (Windows: `gleaner.cmd`) talks to it over the local API:
 
 ```bash
-curl -X POST localhost:8080/api/usage/samples \
-  -H 'Content-Type: application/json' \
-  -d '{"windowId": "claude-max.five_hour", "usedPercent": 37, "resetsAt": "2026-11-30T09:00:00Z"}'
+./gleaner status                      # usage, forecast and spendable amount per window
+./gleaner tasks                       # the backlog
+./gleaner add-task --title "..." --kind chat --prompt "..."
+./gleaner approve <id>
+./gleaner sample claude-max.five_hour 37 --resets-at 2026-11-30T19:00:00Z
+./gleaner dispatch                    # what the dispatcher decided on the last tick
+./gleaner runs
+./gleaner pause                       # stop spending; ./gleaner resume to continue
 ```
 
-Then read it back:
+`./gleaner help` lists everything; details are in [docs/cli.md](docs/cli.md).
+
+## Other agents can file work
 
 ```bash
-curl localhost:8080/api/usage/windows/claude-max.five_hour/samples
+curl -X POST localhost:8080/api/tasks -H 'Content-Type: application/json' -d '{
+  "title": "Investigate the flaky login test", "kind": "code",
+  "prompt": "Find out why LoginTest fails one run in ten.",
+  "workspace": {"repo": "~/code/my-app", "baseBranch": "main"}, "delivery": "pull_request"}'
 ```
 
-| Endpoint | Purpose |
+Tasks filed this way wait as `needs_review` until you approve them.
+
+## Where things are explained
+
+| Topic | Read |
 | --- | --- |
-| `GET /api/status` | Plans, windows, latest sample per window, time of the last tick |
-| `GET /api/usage/windows` | All windows from `config/plans.yaml` |
-| `POST /api/usage/samples` | Record a sample (`windowId` and `usedPercent` required; `takenAt` defaults to now, `source` to `MANUAL`) |
-| `GET /api/usage/windows/{id}/samples?since=...&limit=...` | Samples for one window, oldest first |
-| `GET /api/events` | Last 100 events: ticks and collector failures |
+| Reading usage from Claude and Codex, and how to verify it | [docs/collectors.md](docs/collectors.md) |
+| How the leftover and the spendable amount are worked out | [docs/forecast.md](docs/forecast.md) |
+| Task files, routes and executors, field by field | [docs/tasks.md](docs/tasks.md) |
+| How the dispatcher picks tasks, dry run and live mode, pausing | [docs/dispatch.md](docs/dispatch.md) |
+| How agents are run and fenced in | [docs/runner.md](docs/runner.md) |
+| Every command of `./gleaner` | [docs/cli.md](docs/cli.md) |
+| Working on the dashboard | [frontend/README.md](frontend/README.md) |
 
-The API listens on 127.0.0.1 only, since there is no login yet.
-
-## Configure your plans
-
-`config/plans.yaml` lists your plans and their windows. A window's id is `<plan id>.<kind>`, for
-example `claude-max.five_hour`. Edit the file and restart; plans and windows are added or updated,
-never deleted, so old samples stay valid. The plan names in it are guesses, so fix them to match
-your real subscriptions.
-
-Settings in `backend/src/main/resources/application.yaml` can be overridden with environment
-variables: `GLEANER_PORT`, `GLEANER_CONFIG_DIR`, `GLEANER_DATA_DIR`.
+Settings live in `backend/src/main/resources/application.yaml`, with a comment on each. The port,
+config folder and data folder can also be set with `GLEANER_PORT`, `GLEANER_CONFIG_DIR` and
+`GLEANER_DATA_DIR`.
 
 ## How the code is laid out
 
@@ -77,26 +112,38 @@ variables: `GLEANER_PORT`, `GLEANER_CONFIG_DIR`, `GLEANER_DATA_DIR`.
 backend/src/main/java/com/gleanerdispatch/
 ├─ api/          REST controllers (JSON), error responses
 ├─ usage/        plans, windows, samples; reads config/plans.yaml on startup
-├─ forecast/     leftover forecast (placeholder until milestone 2)
-├─ backlog/      tasks, tiers, routes (milestone 3)
-├─ dispatch/     picks tasks for spare capacity (placeholder until milestone 3)
-├─ runner/
-│  ├─ collectors/  one per provider; the UsageCollector interface is ready, implementations next
-│  └─ executors/   one per CLI agent (milestone 4)
-├─ scheduler/    MainLoop: every 15 minutes, collect → forecast → dispatch
-└─ store/        all SQL, by hand with Spring's JdbcClient
+├─ forecast/     burn-rate baseline, leftover range, reserve, spendable amount
+├─ backlog/      tasks, tiers, routes, executors; reads config/routes.yaml and config/tasks/*.yaml
+├─ dispatch/     picks tasks for spare capacity (dry run by default), pause switch, run records
+├─ runner/       the part that holds the sign-ins and could move to another machine
+│  ├─ collectors/  one per provider: Claude, Codex
+│  └─ executors/   one per CLI agent: Claude Code
+├─ scheduler/    MainLoop: every 15 minutes, collect → forecast → backlog → dispatch
+├─ store/        all SQL, by hand with Spring's JdbcClient
+└─ cli/          the gleaner command line: an HTTP client for the API, no Spring
 backend/src/main/resources/db/migration/   database schema (Flyway)
-config/          hand-edited YAML
-data/            SQLite file and later run transcripts (not in Git)
+frontend/        React + TypeScript web dashboard; API types generated from the backend's OpenAPI
+config/          hand-edited YAML: plans.yaml, routes.yaml, tasks/
+data/            SQLite file, transcripts, worktrees, outbox (not in Git)
+docs/            to-do list and one page per part
 ```
 
-The full design is in the [MVP spec](https://claude.ai/artifact/JFd5XPJo5btWr2RVFZx86N).
-
 Stack: Java 21, Spring Boot 4.1, SQLite through plain JDBC, Flyway for the schema, springdoc for
-the OpenAPI description (which the React frontend will generate its TypeScript client from).
+the OpenAPI description, React + TypeScript + Vite for the dashboard.
 
-## Next
+## Development
 
-1. Claude collector (OAuth usage endpoint) and Codex collector (`codex app-server` rate limits), so samples arrive every tick without typing them.
-2. A `status` command and a usage-over-time page.
-3. Milestone 2: the forecast.
+| Command (from `backend/`) | What it does |
+| --- | --- |
+| `./gradlew bootRun` | Runs the backend from source |
+| `./gradlew test` | Runs the backend tests |
+| `./gradlew build` | Tests, then builds the jar (add `-PwithFrontend` to include the dashboard) |
+
+For the dashboard, run `npm install` once and `npm run dev` in `frontend/` next to a running
+backend, then open http://localhost:5173.
+
+## A note on terms of service
+
+Reading usage relies on unofficial interfaces of the providers' own CLIs, and running subscription
+CLIs unattended is a grey area. Read each plan's current terms before relying on this, run tasks
+only through the provider's own CLI, and never share accounts.

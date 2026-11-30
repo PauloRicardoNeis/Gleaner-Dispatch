@@ -36,34 +36,34 @@ Legend: `[x]` done, `[~]` built but not yet proven against the real provider or 
 - [x] Task endpoints, including `POST /api/tasks` so other agents can file work
 
 ### 5. Dry-run dispatcher and kill switch
-- [ ] Spendable rule per plan: every window must have room, the tightest one wins
-- [ ] Pick tasks in tier order, first executor in the route with room, one run per plan at a time
-- [ ] Dry-run mode (the default): write "would run X on Y" to the event log, run nothing
-- [ ] Pause everything, pause one plan (API)
+- [x] Spendable rule per plan: every window must have room, the tightest one wins
+- [x] Pick tasks in tier order, first executor in the route with room, one run per plan at a time
+- [x] Dry-run mode (the default): write "would run X on Y" to the event log, run nothing
+- [x] Pause everything, pause one plan (API)
 
 ### 6. Runner and the Claude Code executor
-- [ ] Executor interface and job hand-off between control plane and runner
-- [ ] Claude Code headless run in a fresh git worktree and branch, never on main
-- [ ] Wall-clock timeout, transcript saved per run, `run` table
-- [ ] Delivery: branch, commit, draft pull request, or a file in the outbox
+- [~] Executor interface and job hand-off between control plane and runner
+- [x] Claude Code headless run in a fresh git worktree and branch, never on main (tried once with the real CLI on Linux)
+- [~] Wall-clock timeout, transcript saved per run, `run` table
+- [~] Delivery: branch, commit, draft pull request, or a file in the outbox
 
 ### 7. Real dispatch
-- [ ] Dispatcher hands jobs to the runner when dry-run is switched off
-- [ ] Usage before and after each run; stop a run at 1.5× its estimate
-- [ ] Estimates refined from past runs of the same kind
-- [ ] Forecast excludes usage the app itself caused
-- [ ] Evergreen tasks: `every` interval, spawned follow-up tasks that wait for review
+- [~] Dispatcher hands jobs to the runner when dry-run is switched off
+- [~] Usage before and after each run; stop a run at 1.5× its estimate
+- [~] Estimates refined from past runs of the same kind
+- [~] Forecast excludes usage the app itself caused
+- [~] Evergreen tasks: `every` interval, spawned follow-up tasks that wait for review
 
 ### 8. Command line
-- [ ] `status`, `tasks`, `add-task`, `pause`, `resume` against the local API
+- [x] `status`, `tasks`, `add-task`, `pause`, `resume` against the local API
 
 ### 9. Web dashboard (React + TypeScript + Vite)
 - [x] Project scaffold, TypeScript client generated from the backend's OpenAPI description
 - [x] Usage page with a usage-over-time graph per window
-- [ ] Forecast page: leftover range and spendable amount per plan
-- [ ] Backlog page: list, add, approve, reorder, cancel
-- [ ] Runs and events page; pause buttons
-- [ ] Served by the backend at `http://localhost:8080/` in the built app
+- [x] Forecast page: leftover range and spendable amount per plan
+- [x] Backlog page: list, add, approve, reorder, cancel
+- [x] Runs and events page; pause buttons
+- [x] Served by the backend at `http://localhost:8080/` in the built app
 
 ### 10. Breadth (spec milestone 5)
 - [ ] Codex local executor
@@ -71,6 +71,15 @@ Legend: `[x]` done, `[~]` built but not yet proven against the real provider or 
 - [ ] Cloud agent executors (Claude Code on the web, Codex cloud)
 - [ ] Asset deliverables
 - [ ] Run as a background service on login
+
+## Known gaps and follow-ups
+
+- [ ] Claude fallback source (parsing the `/usage` screen) is not built; Claude has one source
+- [ ] Plans without a working collector get no overrun stop and no learned costs (manual readings are too sparse)
+- [ ] A draft pull request has never been opened for real (`gh pr create` was only checked against its help text)
+- [ ] The dashboard's API types were not regenerated after slice 7 (new optional run fields, `/api/estimates`)
+- [ ] Windows: `gleaner.cmd`, the `npm.cmd` build step and process-tree killing are untested
+- [ ] `main` branch does not exist yet, so CI has not run on GitHub
 
 ## Things only Paulo can check
 
@@ -80,4 +89,6 @@ These need the real sign-ins on Paulo's computer, so they cannot be proven in a 
 - [ ] `codex app-server` rate limits call works with the installed Codex version
 - [ ] Claude Code headless flags and allowed-tools list behave as expected on a real repo
 - [ ] Plan names and windows in `config/plans.yaml` match the real subscriptions
+- [ ] Reading Claude usage every 2 minutes during a run does not hit a rate limit
+- [ ] A week of dry-run decisions looks sensible before switching `gleaner.dispatch.mode` to `live`
 - [ ] Caution numbers, after a week or two of real readings
