@@ -1,0 +1,477 @@
+/*
+ * The one stylesheet of the app. Plain CSS, no framework.
+ * Colours are variables defined once for light and once for dark; the browser picks the set
+ * that matches the operating system setting (prefers-color-scheme).
+ */
+
+:root {
+  color-scheme: light dark;
+
+  --page: #f5f5f4;
+  --surface: #ffffff;
+  --surface-sunken: #f0f0ee;
+  --border: #e2e2df;
+  --grid: #ececea;
+  --text: #191919;
+  --text-muted: #666666;
+  --accent: #257de0;
+  --accent-text: #ffffff;
+  --meter-track: #e6e6e3;
+  --warning-bg: #fdf0d2;
+  --warning-text: #7a4d00;
+  --error-bg: #fde8e8;
+  --error-text: #a11b1c;
+  --success-bg: #e2f4e5;
+  --success-text: #0b6a1a;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #111111;
+    --surface: #191919;
+    --surface-sunken: #222222;
+    --border: #303030;
+    --grid: #2a2a2a;
+    --text: #efefef;
+    --text-muted: #9c9c9c;
+    --accent: #338ced;
+    --accent-text: #ffffff;
+    --meter-track: #2e2e2e;
+    --warning-bg: #3a2c08;
+    --warning-text: #f3c567;
+    --error-bg: #3d1717;
+    --error-text: #f5a3a3;
+    --success-bg: #12301a;
+    --success-text: #8fd69c;
+  }
+}
+
+/* ---------- Base ---------- */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+h1,
+h2,
+h3,
+p,
+dl,
+dd,
+ul {
+  margin: 0;
+  padding: 0;
+}
+
+h1 {
+  font-size: 1.5rem;
+  font-weight: 650;
+}
+
+h2 {
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+
+h3 {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85em;
+}
+
+.muted {
+  color: var(--text-muted);
+}
+
+/* ---------- App shell ---------- */
+
+.topbar {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.topbar-inner {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 0 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 32px;
+}
+
+.brand {
+  font-weight: 700;
+  padding: 14px 0;
+  white-space: nowrap;
+}
+
+.nav {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+}
+
+.nav-link {
+  padding: 14px 10px 12px;
+  color: var(--text-muted);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+  white-space: nowrap;
+}
+
+.nav-link:hover {
+  color: var(--text);
+}
+
+/* react-router adds class "active" to the link of the current page */
+.nav-link.active {
+  color: var(--text);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
+}
+
+/* On a phone the five links have to fit next to each other under the app name */
+@media (max-width: 480px) {
+  .brand {
+    padding-bottom: 0;
+  }
+
+  .nav {
+    gap: 0;
+    margin-left: -7px;
+  }
+
+  .nav-link {
+    padding: 10px 7px 8px;
+    font-size: 0.93rem;
+  }
+}
+
+.page {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 24px 16px 48px;
+}
+
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+/* ---------- Cards ---------- */
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+  min-width: 0;
+}
+
+.card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 12px;
+  row-gap: 2px;
+  margin-bottom: 14px;
+}
+
+.empty {
+  color: var(--text-muted);
+  background: var(--surface-sunken);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.card.empty {
+  background: var(--surface);
+}
+
+/* ---------- Usage page layout ---------- */
+
+.usage-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 16px;
+  align-items: start;
+}
+
+.usage-main {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.window-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 24px;
+}
+
+@media (max-width: 900px) {
+  .usage-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .window-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- One window: reading, meter, chart ---------- */
+
+.window {
+  min-width: 0;
+}
+
+.window-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: 8px;
+  margin-bottom: 8px;
+}
+
+.window-reading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
+  margin-bottom: 6px;
+}
+
+.window-percent {
+  font-size: 1.75rem;
+  font-weight: 650;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.window-reset {
+  margin-left: auto;
+}
+
+.meter {
+  height: 8px;
+  background: var(--meter-track);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.meter-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 4px;
+}
+
+.window-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 0.85rem;
+}
+
+.chart,
+.chart-placeholder {
+  height: 180px;
+  margin-top: 12px;
+}
+
+.chart-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  background: var(--surface-sunken);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.chart-tooltip {
+  display: grid;
+  gap: 2px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 0.85rem;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 15%);
+}
+
+.chart-tooltip span {
+  color: var(--text-muted);
+}
+
+/* ---------- Small parts: badges, notices, buttons ---------- */
+
+.badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--surface-sunken);
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.badge-warning {
+  background: var(--warning-bg);
+  color: var(--warning-text);
+}
+
+.notice {
+  display: grid;
+  gap: 4px;
+  border-radius: 8px;
+  padding: 12px;
+  margin-top: 12px;
+}
+
+.notice-error {
+  background: var(--error-bg);
+  color: var(--error-text);
+}
+
+.notice-success {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+
+.range-picker {
+  display: inline-flex;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.range-button {
+  font: inherit;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  padding: 5px 12px;
+  cursor: pointer;
+}
+
+.range-button:hover {
+  color: var(--text);
+}
+
+.range-button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.button-primary {
+  font: inherit;
+  font-weight: 600;
+  color: var(--accent-text);
+  background: var(--accent);
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+
+.button-primary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* ---------- Manual reading form ---------- */
+
+.reading-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 180px;
+  min-width: 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.field-narrow {
+  flex: 0 1 120px;
+}
+
+.field input,
+.field select {
+  font: inherit;
+  font-size: 15px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 10px;
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+}
+
+/* ---------- Activity panel ---------- */
+
+.activity h3 {
+  margin: 16px 0 8px;
+}
+
+.last-tick {
+  display: grid;
+  gap: 2px;
+}
+
+.event-list {
+  list-style: none;
+  display: grid;
+  max-height: 520px;
+  overflow-y: auto;
+}
+
+.event {
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.event-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 2px;
+}
