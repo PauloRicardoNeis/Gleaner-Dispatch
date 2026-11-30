@@ -79,6 +79,15 @@ gleaner:
     default-routes:
       code: code-default
       chat: chat-default
+  dispatch:
+    # dry-run: only write "would run X on Y" to the event log and the decision table, start nothing.
+    # live: hand the chosen tasks to the runner. See docs/dispatch.md.
+    mode: dry-run
+    # A plan's shorter windows (the 5-hour cap inside the weekly one) must each have at least this
+    # much spendable, in percent of that window, before the plan gets any work.
+    short-window-min-spendable: 10
+    # Rows of the dispatch_decision table older than this are deleted (ISO-8601, P14D = 14 days).
+    keep-decisions: P14D
 
 springdoc:
   swagger-ui:
