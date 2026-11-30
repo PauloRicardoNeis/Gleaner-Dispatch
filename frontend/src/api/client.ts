@@ -21,6 +21,13 @@ export type Task = components["schemas"]["Task"];
 export type TaskRequest = components["schemas"]["TaskRequest"];
 export type Route = components["schemas"]["Route"];
 export type SourceStatus = components["schemas"]["SourceStatus"];
+export type Executor = components["schemas"]["Executor"];
+export type DispatchStatus = components["schemas"]["DispatchStatus"];
+export type PlanDispatch = components["schemas"]["PlanDispatch"];
+export type WindowBudget = components["schemas"]["WindowBudget"];
+export type DispatchDecision = components["schemas"]["DispatchDecision"];
+export type Run = components["schemas"]["Run"];
+export type WindowUsage = components["schemas"]["WindowUsage"];
 
 /** A request that reached the backend (or the dev proxy) and came back with an error status. */
 export class ApiError extends Error {

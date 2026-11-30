@@ -33,6 +33,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{id}/run-now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["runNow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{id}/resume": {
         parameters: {
             query?: never;
@@ -91,6 +107,54 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["cancel_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dispatch/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["resume_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dispatch/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["pause_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -177,6 +241,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["one_1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{id}/transcript": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["transcript"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/routes": {
         parameters: {
             query?: never;
@@ -233,6 +345,38 @@ export interface paths {
             cookie?: never;
         };
         get: operations["events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dispatch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["status_1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dispatch/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["decisions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -371,17 +515,75 @@ export interface components {
             repo?: string;
             baseBranch?: string;
         };
-        TaskPatch: {
-            /** Format: int32 */
-            rank: number;
+        RunNowRequest: {
+            executorId?: string;
         };
-        UsageWindow: {
-            id?: string;
+        Run: {
+            /** Format: int64 */
+            id?: number;
+            taskId?: string;
+            executorId?: string;
             planId?: string;
-            kind?: string;
+            /** @enum {string} */
+            status?: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "TIMED_OUT" | "CANCELLED";
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            startedAt?: string;
+            /** Format: date-time */
+            endedAt?: string;
+            usageBefore?: components["schemas"]["WindowUsage"][];
+            usageAfter?: components["schemas"]["WindowUsage"][];
+            message?: string;
+            resultLink?: string;
+            branch?: string;
+            worktreePath?: string;
+            transcriptPath?: string;
             /** Format: int32 */
-            lengthMinutes?: number;
-            limitUnit?: string;
+            exitCode?: number;
+            prompt?: string;
+        };
+        WindowUsage: {
+            windowId?: string;
+            /** Format: double */
+            usedPercent?: number;
+            /** Format: date-time */
+            takenAt?: string;
+        };
+        PauseRequest: {
+            planId?: string;
+            reason?: string;
+        };
+        DispatchDecision: {
+            /** Format: int64 */
+            id?: number;
+            /** Format: int64 */
+            tick?: number;
+            /** Format: date-time */
+            at?: string;
+            /** @enum {string} */
+            mode?: "DRY_RUN" | "LIVE";
+            taskId?: string;
+            taskTitle?: string;
+            executorId?: string;
+            planId?: string;
+            /** @enum {string} */
+            decision?: "WOULD_RUN" | "LAUNCHED" | "SKIPPED" | "IDLE";
+            reason?: string;
+            /** Format: double */
+            spendableBefore?: number;
+            /** Format: double */
+            estimatePercent?: number;
+        };
+        DispatchStatus: {
+            /** @enum {string} */
+            mode?: "DRY_RUN" | "LIVE";
+            paused?: boolean;
+            pause?: components["schemas"]["Pause"];
+            /** Format: date-time */
+            lastDecisionAt?: string;
+            plans?: components["schemas"]["PlanDispatch"][];
+            decisions?: components["schemas"]["DispatchDecision"][];
         };
         Forecast: {
             /** Format: int64 */
@@ -421,6 +623,45 @@ export interface components {
             actualLeftover?: number;
             /** Format: date-time */
             scoredAt?: string;
+        };
+        Pause: {
+            scope?: string;
+            /** Format: date-time */
+            pausedAt?: string;
+            reason?: string;
+        };
+        PlanDispatch: {
+            planId?: string;
+            name?: string;
+            paused?: boolean;
+            pause?: components["schemas"]["Pause"];
+            busy?: boolean;
+            /** Format: double */
+            budgetPercent?: number;
+            budgetReason?: string;
+            windows?: components["schemas"]["WindowBudget"][];
+        };
+        WindowBudget: {
+            windowId?: string;
+            kind?: string;
+            /** Format: int32 */
+            lengthMinutes?: number;
+            longest?: boolean;
+            open?: boolean;
+            note?: string;
+            forecast?: components["schemas"]["Forecast"];
+        };
+        TaskPatch: {
+            /** Format: int32 */
+            rank: number;
+        };
+        UsageWindow: {
+            id?: string;
+            planId?: string;
+            kind?: string;
+            /** Format: int32 */
+            lengthMinutes?: number;
+            limitUnit?: string;
         };
         Caution: {
             /** Format: double */
@@ -570,6 +811,32 @@ export interface operations {
             };
         };
     };
+    runNow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RunNowRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Run"];
+                };
+            };
+        };
+    };
     resume: {
         parameters: {
             query?: never;
@@ -654,6 +921,76 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["Task"];
+                };
+            };
+        };
+    };
+    cancel_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Run"];
+                };
+            };
+        };
+    };
+    resume_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PauseRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["DispatchStatus"];
+                };
+            };
+        };
+    };
+    pause_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PauseRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["DispatchStatus"];
                 };
             };
         };
@@ -796,6 +1133,72 @@ export interface operations {
             };
         };
     };
+    list_1: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Run"][];
+                };
+            };
+        };
+    };
+    one_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Run"];
+                };
+            };
+        };
+    };
+    transcript: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+        };
+    };
     routes: {
         parameters: {
             query?: never;
@@ -872,6 +1275,49 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["Event"][];
+                };
+            };
+        };
+    };
+    status_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["DispatchStatus"];
+                };
+            };
+        };
+    };
+    decisions: {
+        parameters: {
+            query?: {
+                since?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["DispatchDecision"][];
                 };
             };
         };

@@ -67,6 +67,17 @@ export function countByStatus(tasks: Task[]): Map<TaskStatus, number> {
   return counts;
 }
 
+/** Task titles by task id, for places that only know the id (the runs). */
+export function taskTitles(tasks: Task[] | undefined): Map<string, string> {
+  const titles = new Map<string, string>();
+  for (const task of tasks ?? []) {
+    if (task.id != null && task.title != null) {
+      titles.set(task.id, task.title);
+    }
+  }
+  return titles;
+}
+
 /** The buttons that work for a task in this status (the backend answers 409 for the others). */
 export function actionsFor(status: Task["status"]): TaskAction[] {
   switch (status) {

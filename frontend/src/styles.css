@@ -28,6 +28,9 @@
   /* Forecast: "spendable" is orange in the bar and in the chart; "used now" is a neutral grey */
   --series-spendable: #e0621c;
   --bar-used: #85857f;
+  /* The "Pause everything" button */
+  --stop: #c62828;
+  --stop-text: #ffffff;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -52,6 +55,8 @@
     --info-text: #9dc8f7;
     --series-spendable: #e76624;
     --bar-used: #7d7d7d;
+    --stop: #d84343;
+    --stop-text: #ffffff;
   }
 }
 
@@ -1023,4 +1028,334 @@ code {
 
 .route-executors li span {
   display: block;
+}
+
+/* ---------- The pause switch in the top bar ---------- */
+
+.pause-control {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+}
+
+.pause-button {
+  font: inherit;
+  font-weight: 600;
+  border-radius: 8px;
+  padding: 7px 14px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pause-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* Pause is the red stop button; resume is the ordinary blue one */
+.pause-button.button-pause {
+  color: var(--stop-text);
+  background: var(--stop);
+  border: 1px solid var(--stop);
+}
+
+.pause-button.button-resume {
+  color: var(--accent-text);
+  background: var(--accent);
+  border: 1px solid var(--accent);
+}
+
+.button-small.button-pause {
+  color: var(--error-text);
+}
+
+.paused-banner {
+  background: var(--error-bg);
+  color: var(--error-text);
+  border-bottom: 1px solid var(--border);
+}
+
+.paused-banner-inner {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 8px 16px;
+  overflow-wrap: anywhere;
+}
+
+/* On a phone: app name and pause switch on the first row, the links under them */
+@media (max-width: 700px) {
+  .brand {
+    padding-bottom: 0;
+  }
+
+  .pause-control {
+    order: 1;
+    padding: 8px 0 0;
+  }
+
+  .nav {
+    order: 2;
+    flex-basis: 100%;
+  }
+}
+
+/* ---------- Runs page ---------- */
+
+.notice-flush {
+  margin-top: 0;
+  margin-bottom: 14px;
+  overflow-wrap: anywhere;
+}
+
+.section-title {
+  margin: 16px 0 8px;
+}
+
+.dispatch-plans {
+  list-style: none;
+}
+
+.dispatch-plan {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 16px;
+  align-items: start;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+
+.dispatch-plan:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.dispatch-budget {
+  margin-top: 4px;
+}
+
+.dispatch-budget-value {
+  font-size: 1.15rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.dispatch-budget-value.is-zero {
+  color: var(--text-muted);
+}
+
+.dispatch-windows {
+  margin-left: 0;
+}
+
+.decision-list {
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  font-size: 0.9rem;
+}
+
+.decision {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+
+.decision .badge {
+  justify-self: start;
+}
+
+.history-block {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.history-scroll {
+  max-height: 480px;
+  overflow-y: auto;
+  margin-top: 8px;
+}
+
+.history-tick {
+  padding: 8px 0;
+}
+
+.history-tick h4 {
+  margin: 0 0 6px;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.history-note {
+  font-size: 0.85rem;
+  padding-top: 8px;
+}
+
+.nowrap,
+.runs-table .button-small {
+  white-space: nowrap;
+}
+
+.runs-table a,
+.back-link a,
+.task-head a,
+.run-now a,
+.detail-list a {
+  color: var(--accent);
+}
+
+.runs-task {
+  min-width: 180px;
+  font-weight: 600;
+}
+
+.runs-result {
+  overflow-wrap: anywhere;
+  min-width: 140px;
+}
+
+.runs-message {
+  min-width: 220px;
+  overflow-wrap: anywhere;
+}
+
+/* The status chip with the Cancel button under it */
+.runs-status > * {
+  display: block;
+  width: fit-content;
+}
+
+.runs-status > .button-small {
+  margin-top: 6px;
+}
+
+/* ---------- Run detail page ---------- */
+
+.back-link {
+  margin-bottom: 8px;
+  font-size: 0.9rem;
+}
+
+.run-summary-head {
+  margin-bottom: 8px;
+}
+
+.run-message {
+  margin-bottom: 12px;
+}
+
+.detail-list dd {
+  overflow-wrap: anywhere;
+}
+
+.run-prompt {
+  margin: 0;
+  background: var(--surface-sunken);
+  border-radius: 8px;
+  padding: 12px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.transcript-status {
+  margin-top: 12px;
+}
+
+.transcript {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  max-height: 720px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.transcript-entry {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 12px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--border);
+  font-size: 0.9rem;
+}
+
+.transcript-entry:first-child {
+  border-top: 0;
+}
+
+.transcript-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding-top: 2px;
+}
+
+.transcript-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The agent's own words stand out; the machinery around them is quieter */
+.transcript-tool .transcript-text,
+.transcript-tool_result .transcript-text,
+.transcript-runner .transcript-text,
+.transcript-raw .transcript-text,
+.transcript-error .transcript-text {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.82rem;
+}
+
+.transcript-tool_result .transcript-text,
+.transcript-runner .transcript-text,
+.transcript-system .transcript-text {
+  color: var(--text-muted);
+}
+
+.transcript-tool .transcript-label {
+  color: var(--info-text);
+}
+
+.transcript-error {
+  background: var(--error-bg);
+}
+
+.transcript-error .transcript-label,
+.transcript-error .transcript-text {
+  color: var(--error-text);
+}
+
+.transcript-result {
+  background: var(--success-bg);
+}
+
+.transcript-result .transcript-label {
+  color: var(--success-text);
+}
+
+@media (max-width: 700px) {
+  .dispatch-plan,
+  .transcript-entry {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .transcript-entry {
+    gap: 0;
+  }
+}
+
+/* ---------- "Run now" under a backlog task ---------- */
+
+.run-now {
+  display: grid;
+  gap: 10px;
+}
+
+.run-now-field {
+  max-width: 360px;
 }

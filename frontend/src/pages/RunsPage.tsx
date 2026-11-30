@@ -1,10 +1,22 @@
-// Runs page (placeholder until the dispatcher and executors land).
-import { ComingSoon } from "../components/ComingSoon";
+// Runs page: what the dispatcher sees and decided right now (per plan, with the plan pause
+// buttons and the decision history), and the table of runs. The run list reloads every 5 seconds
+// while a run is active; everything else every 60 seconds.
+import { DispatchCard } from "../components/DispatchCard";
+import { RunsCard } from "../components/RunsCard";
+import { useNow } from "../lib/useNow";
 
 export function RunsPage() {
+  const nowMs = useNow();
+
   return (
-    <ComingSoon title="Runs">
-      This page will show the tasks that were dispatched, what each run cost and produced, and the pause buttons.
-    </ComingSoon>
+    <>
+      <div className="page-header">
+        <h1>Runs</h1>
+      </div>
+      <div className="stack">
+        <DispatchCard nowMs={nowMs} />
+        <RunsCard nowMs={nowMs} />
+      </div>
+    </>
   );
 }
