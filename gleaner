@@ -1,0 +1,41 @@
+#!/bin/sh
+# The gleaner command line: runs the built backend jar with your arguments.
+#   ./gleaner status        ask the running backend (see docs/cli.md, or ./gleaner help)
+#   ./gleaner serve         start the backend itself
+# The backend address comes from --url, else GLEANER_URL, else http://127.0.0.1:8080 (or GLEANER_PORT).
+
+# Find the folder this script is in, following a symlink such as ~/bin/gleaner.
+script="$0"
+while [ -h "$script" ]; do
+    target=$(readlink "$script")
+    case "$target" in
+        /*) script="$target" ;;
+        *) script="$(dirname "$script")/$target" ;;
+    esac
+done
+root=$(cd "$(dirname "$script")" && pwd)
+
+jar=""
+for candidate in "$root"/backend/build/libs/gleaner-dispatch-*.jar; do
+    case "$candidate" in
+        *-plain.jar) ;;
+        *) [ -f "$candidate" ] && jar="$candidate" ;;
+    esac
+done
+
+if [ -z "$jar" ]; then
+    echo "gleaner: the app is not built yet. Build it with: cd \"$root/backend\" && ./gradlew build" >&2
+    exit 1
+fi
+
+if ! command -v java >/dev/null 2>&1; then
+    echo "gleaner: Java was not found. Install a Java 21 JDK and try again." >&2
+    exit 1
+fi
+
+# The backend's default folders (../config, ../data) are relative to backend/, so start it from there.
+if [ $# -eq 0 ] || [ "$1" = "serve" ]; then
+    cd "$root/backend" || exit 1
+fi
+
+exec java -jar "$jar" "$@"
