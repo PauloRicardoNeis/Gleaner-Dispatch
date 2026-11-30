@@ -1,0 +1,281 @@
+# The runner and the Claude Code executor
+
+The runner is the part of the backend that does the work: it takes a task, starts a CLI agent on
+it, watches the clock, and hands back a result. This page explains how it is built, what keeps an
+unattended agent from doing damage, where its files go, and how to try it on your own computer.
+
+So far one tool is supported: **Claude Code**, run headless (`claude -p`) with the sign-in you
+already have on this computer. Codex and the cloud agents come later; a run on one of those fails
+at once with "no executor for type CODEX yet".
+
+Nothing in this slice starts runs on its own. Until the dispatcher is connected (slice 7), the only
+way to start a run is the manual trigger `POST /api/tasks/{id}/run-now`.
+
+## How it is built
+
+The spec splits the app into a **control plane** that decides and a **runner** that holds the
+sign-ins and does the work. In the code that is two packages with a narrow door between them:
+
+```
+control plane                                   runner
+dispatch/RunService  ── RunJob ──────────────►  runner/Runner
+  keeps the run table,                            a small pool of worker threads,
+  the task status and        ◄── RunResult ──     the time limit, cancel
+  the event log              (via RunListener)        │
+                                                      ▼
+                                                runner/executors/AgentExecutor   (one per tool)
+                                                  └─ ClaudeCodeExecutor
+```
+
+- `RunJob` is everything the runner needs for one run: the prompt, the repository and branches, the
+  delivery, the time limit, the executor's model, and the folders it may write to. Plain values
+  only, so it can be sent as JSON to a runner on another machine later.
+- `RunResult` is what comes back: status, a message for you, a result link, the branch, the exit code.
+- `Runner` is the only class the control plane calls: `submit`, `cancel`, `isActive`, `pathsFor`.
+  It never touches the database.
+- `AgentExecutor` is the interface a tool implements. To add Codex, write one class; nothing else changes.
+- `RunService` (control plane) is the only thing that writes the `run` table.
+
+### The life of a run
+
+| Step | Run status | Task status | Event |
+|---|---|---|---|
+| `RunService.start` (or run-now) | `queued` | `ready` → `running` | `run_started` |
+| A worker picks it up | `running` | | |
+| The agent finishes and the work is delivered | `succeeded` | `done` (evergreen: back to `ready`) | `run_finished` |
+| The agent fails, or changed nothing | `failed` | `failed` | `run_finished` |
+| It runs longer than `max_minutes` | `timed_out` | `failed` | `run_finished` |
+| You cancel it | `cancelled` | `failed` | `run_finished` |
+
+A failed task stays `failed` until you `resume` it (back to `ready`) or cancel it. The run's
+`message` always says in a sentence or two what happened and where the work is.
+
+Each run stores the used percent of every window of its plan at the start and at the end
+(`usageBefore`, `usageAfter`). These are the latest readings in the database, so they can be up to
+one scheduler tick old; each entry carries the time of its reading.
+
+If the app stops while a run is in progress, the agent is killed with it. On the next start the run
+is marked `failed` with "interrupted by restart" and its task goes to `failed`.
+
+### What the Claude Code executor does
+
+For a **code task** (delivery `branch`, `commit` or `pull_request`):
+
+1. `git fetch origin` in your repository, if it has an `origin` remote. A failed fetch is not fatal.
+2. `git worktree add` a fresh folder, `data/worktrees/run-<id>`, on a new branch
+   `gleaner/<task-id>-<run-id>` cut from the task's `base_branch`. For `pull_request` the branch
+   starts from `origin/<base>` when that exists, so the pull request holds only the agent's
+   commits; otherwise from your local base branch.
+3. Run `claude -p` in that folder, with the prompt on its standard input.
+4. Commit anything the agent left uncommitted (message `Gleaner: <task title>`). If the branch has
+   no new commit at all, the run fails with "agent made no changes".
+5. Deliver:
+   - `branch`: the branch stays in your repository for you to review.
+   - `commit`: the same as `branch` for now. (A commit has to live on some branch, and it must not
+     be yours.)
+   - `pull_request`: push that one branch to `origin` and run `gh pr create --draft`. If there is
+     no `origin`, the push fails, or `gh` is not installed, the work stays on the branch and the
+     message says what is missing. The run still counts as succeeded, because the work is done and
+     running it again would only spend quota twice.
+   - `cloud_agent`: not supported yet; the run fails cleanly.
+6. Remove the worktree folder. The branch stays.
+
+For a **chat task** (delivery `file`): run `claude -p` in an empty folder (`data/scratch/run-<id>`)
+with read-only tools, and write the final answer to `data/outbox/<task-id>-run-<id>.md`.
+
+Asset tasks are not supported yet.
+
+## Guardrails
+
+| Guardrail from the spec | What the code does | Where |
+|---|---|---|
+| One worktree and fresh branch per run; never on main | The agent works in `data/worktrees/run-<id>` on `gleaner/<task>-<run>`. The only commands run in your own checkout are `fetch`, `worktree add/remove` and deleting an empty run branch; your working tree, index and current branch are never touched. A job whose branch equals the base branch is refused. | `ClaudeCodeExecutor.runCodeTask` |
+| Never push to main | The only push is `git push origin refs/heads/<run branch>:refs/heads/<run branch>`. The agent itself has no permission to push. | `openDraftPullRequest` |
+| Headless mode with an allowlist | `--permission-mode acceptEdits` plus `--allowedTools`. In headless mode nobody can approve anything, so whatever is not on the list is refused, and the run's message counts the refusals. | `ClaudeCodeExecutor.command` |
+| No "skip permissions" | `--dangerously-skip-permissions` and the `bypassPermissions` mode are refused at startup, even if someone puts them in the settings. | `ClaudeCodeExecutor.command` |
+| No API keys or .env files | The agent's process gets only the environment variables on `env-passthrough` (PATH, HOME and a few more). Nothing is copied into the worktree: it holds only what git tracks, so untracked files such as `.env` are simply not there. | `runAgent` |
+| Wall-clock timeout | `max_minutes` of the task. When it passes, the agent's whole process tree is stopped (frozen so nothing new can start, asked to end, killed after `kill-grace`) and the run ends as `timed_out`. | `Runner`, `ProcessTree` |
+| One run per plan | `RunService.start` refuses a second run on a plan with an active one (HTTP 409 for run-now). | `RunService` |
+| Output is a branch or draft PR; nothing merges | Pull requests are always opened with `--draft`. There is no code that merges. | `openDraftPullRequest` |
+| Untrusted input runs read-only | Chat tasks have web tools but no way to write or run anything, in an empty folder. Code tasks have no web tools by default. | `chat-tools`, `allowed-tools` |
+| Kill switch | `RunService.cancelAll()` stops every run; `POST /api/runs/{id}/cancel` stops one. The "pause everything" control itself belongs to the dispatcher slice. | `RunService` |
+| Audit | The `run` row keeps the prompt as sent, both usage readings and the result link; the transcript keeps every line the agent printed and every git command the runner ran. | `RunRepository`, `Transcript` |
+
+Not in this slice: stopping a run at 1.5× its cost estimate (slice 7), and containers.
+
+Things to know that the guardrails do **not** cover:
+
+- **Your own Claude Code settings still apply.** A headless run reads `~/.claude/settings.json` and
+  the repository's `.claude/settings.json`, including their allow rules, hooks and MCP servers. If
+  your user settings allow `Bash` for everything, so does the agent. Claude Code's `--bare` flag
+  would switch all of that off, but it also ignores the subscription sign-in, so it cannot be used
+  here. `--setting-sources` and `--strict-mcp-config` can narrow it; add them under `extra-args`.
+- **`acceptEdits` allows more than editing.** Besides file edits inside the worktree it lets the
+  agent run `mkdir`, `touch`, `rm`, `rmdir`, `mv`, `cp` and `sed` there.
+- **The agent can read outside the worktree only if a rule lets it.** The default list has a bare
+  `Read`, which allows reading any file your user can read. Narrow it (for example `Read(./**)`)
+  if that matters to you; this has not been tried.
+- **git and gh run with the daemon's full environment**, because they need your SSH agent or
+  credential helper. They are the runner's own steps, not the agent's.
+- **Commit signing is switched off** for the commit the runner makes (`commit.gpgsign=false`),
+  because nobody is there to type a passphrase. Your commit hooks do run.
+
+## Files under data/
+
+```
+data/
+├─ gleaner.db                       the database (runs are in the "run" table)
+├─ worktrees/run-<id>/              code tasks: where the agent works. Removed after delivery,
+│                                   kept after a failure, a timeout or a cancel.
+├─ scratch/run-<id>/                chat tasks: the empty folder the agent runs in. Always removed.
+├─ transcripts/run-<id>.jsonl       the audit trail of one run, kept for good
+└─ outbox/<task-id>-run-<id>.md     chat tasks: the final answer
+```
+
+A transcript has one JSON object per line. Lines with `"type":"gleaner"` are the runner's own
+steps (the command line, each git command with its output, the exit code); every other line is
+what Claude Code printed, untouched; its error output is wrapped as `{"type":"stderr","text":...}`.
+`GET /api/runs/{id}/transcript` returns the file, also while the run is still going.
+
+To clean up after a failed run, look at the folder first, then:
+
+```
+cd ~/code/my-app
+git worktree remove --force /full/path/to/data/worktrees/run-7
+git branch -D gleaner/my-task-7
+```
+
+## Settings
+
+All under `gleaner.runner` in `backend/src/main/resources/application.yaml`, each with a comment.
+The ones you are most likely to change:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `claude-code.binary` | `claude` | The program to start. Use a full path if the daemon's PATH does not have it. |
+| `claude-code.allowed-tools` | Read, Edit, Write, Glob, Grep, and `Bash(...)` for git status, diff, log, add, commit | What a code task may do without asking. Add `Bash(./gradlew test *)` or `Bash(npm test *)` to let the agent run your tests. |
+| `claude-code.permission-mode` | `acceptEdits` | Permission mode for code tasks. |
+| `claude-code.max-turns` | `40` | The agent stops after this many turns. |
+| `claude-code.chat-tools`, `chat-allowed-tools`, `chat-permission-mode` | read-only tools, `dontAsk` | The same for chat tasks. |
+| `claude-code.extra-args` | none | Extra arguments, one list item each. |
+| `claude-code.env-passthrough` | PATH, HOME, ... | The only environment variables the agent gets. `ANTHROPIC_API_KEY` is deliberately not on it: with that variable set, Claude Code bills the API instead of your subscription. |
+| `max-concurrent-runs` | `2` | Worker threads. More jobs wait as `queued`. |
+| `kill-grace` | `PT5S` | How long a process gets to stop by itself before it is killed. |
+| `gh-binary`, `git-binary`, `tool-timeout` | `gh`, `git`, `PT5M` | The helper programs, and the limit for one git or gh command. |
+
+The executor's `model` in `config/routes.yaml` becomes `--model`.
+
+## The command line
+
+For a code task, with the default settings (the prompt is written to the program's standard input,
+never put on the command line, and no shell is involved):
+
+```
+claude -p --output-format stream-json --verbose --permission-mode acceptEdits
+  --allowedTools "Read,Edit,Write,Glob,Grep,Bash(git status *),Bash(git diff *),Bash(git log *),Bash(git add *),Bash(git commit *)"
+  --max-turns 40 [--model <model>] [extra args]
+```
+
+For a chat task:
+
+```
+claude -p --output-format stream-json --verbose --permission-mode dontAsk
+  --tools "Read,Glob,Grep,WebSearch,WebFetch" --allowedTools "WebSearch,WebFetch"
+  --max-turns 40 [--model <model>] [extra args]
+```
+
+### What was confirmed and what is a guess
+
+Checked on 2026-11-30 against the Claude Code documentation
+([CLI reference](https://code.claude.com/docs/en/cli-reference),
+[Run Claude Code programmatically](https://code.claude.com/docs/en/headless),
+[permission modes](https://code.claude.com/docs/en/permission-modes)) and by running the two
+command lines above once each through this app with Claude Code 2.1.332 on Linux, in a sandbox.
+
+| Item | Status |
+|---|---|
+| `-p` with the prompt on standard input | In the docs ("non-interactive mode reads stdin") and worked in the real run. |
+| `--output-format stream-json` together with `--verbose` | In the docs as a pair, and worked. That `--verbose` is *required* was not re-tested. |
+| `--permission-mode acceptEdits` and `dontAsk` | In the docs, and worked: in the real run the agent wrote a file and committed it, and a `curl` command was refused. |
+| `--allowedTools` as one comma-separated argument with `Bash(git commit *)`-style rules | In the docs (same form in their example), and worked. |
+| `--tools` to limit which built-in tools exist | In the docs, and worked: the chat run's first line listed exactly those five tools. |
+| `--max-turns` | In the CLI reference, and the program accepts it, but `claude --help` does not list it. What the output looks like when the limit is hit was not tried; the hint in the run's message looks for `max_turns` in the result's `subtype`, which is a guess. |
+| `--model` | In the docs; worked with the alias `haiku`. |
+| The last output line is `{"type":"result","subtype":...,"is_error":...,"result":...,"num_turns":...,"permission_denials":[...]}` | Seen in the real run. The docs describe it only loosely, so the field names may change between versions. |
+| Exit code 0 on success, non-zero on failure | In the docs. The failure path was only tested with the fake program. |
+| On SIGTERM Claude Code stops its own child processes and exits with 143 | In the docs. Timeout and cancel were only tested with the fake program. |
+| The sign-in is found with only the `env-passthrough` variables | Worked in the Linux sandbox. **Not checked on macOS** (sign-in in the Keychain) **or Windows.** If a run fails with a sign-in error, compare `env` with the list. |
+| `gh pr create --draft --base --head --title --body` | Flags checked against `gh pr create --help`. No real pull request was opened; reading the URL from gh's output was only tested with a fake `gh`. |
+| `--permission-prompts none` | In the docs, needs Claude Code 2.1.259 or later, so it is not passed by default. It tells the agent not to retry refused calls; add it under `extra-args` if you like. |
+| How your user and project settings, hooks and MCP servers change a headless run | From the docs only; not tried. |
+| WebSearch and WebFetch in a chat task | Listed as available in the real run; no search was actually made. |
+
+## Try it on your computer
+
+You need `git`, and `claude` signed in (`claude` once in a terminal, then `/login`). For draft pull
+requests also `gh auth login`.
+
+1. Pick a repository you can afford to experiment with, with a clean idea of what `main` is.
+   Check that the `claude-code-local` executor in `config/routes.yaml` points at your Claude plan.
+
+2. Write a small task, `config/tasks/try-runner.yaml`:
+
+   ```yaml
+   id: try-runner
+   title: Add a hello file
+   kind: code
+   prompt: |
+     Create a file named HELLO.md with one line saying hello. Commit it.
+   workspace:
+     repo: ~/code/my-app
+     base_branch: main
+   delivery: branch          # start with branch; try pull_request once this works
+   estimate:
+     max_minutes: 5
+   ```
+
+3. Start the backend (`cd backend && ./gradlew bootRun`) and wait for "Backlog loaded".
+
+4. Start the run. This skips the forecast, but the task must be `ready` and the plan free:
+
+   ```
+   curl -X POST http://localhost:8080/api/tasks/try-runner/run-now
+   ```
+
+   The answer is the new run, with its `id`, `branch` and `transcriptPath`. To try another
+   executor, send `-H 'Content-Type: application/json' -d '{"executorId": "codex-local"}'`.
+
+5. Follow it:
+
+   ```
+   curl http://localhost:8080/api/runs/1                 # status and, at the end, the message
+   curl http://localhost:8080/api/runs/1/transcript      # everything so far
+   curl -X POST http://localhost:8080/api/runs/1/cancel  # if you want to stop it
+   ```
+
+6. Look at the result in your repository. Your own checkout has not moved:
+
+   ```
+   cd ~/code/my-app
+   git status                        # exactly as you left it
+   git log --stat main..gleaner/try-runner-1
+   ```
+
+7. To run it again: `curl -X POST http://localhost:8080/api/tasks/try-runner/resume` after a
+   failure, or write a new task; a finished task stays `done`.
+
+A chat task works the same way (`kind: chat`, no workspace); its answer lands in
+`data/outbox/`.
+
+If the message says tool calls were refused, the transcript shows which (search for
+`permission_denials`), and `allowed-tools` is where to allow them.
+
+## The API
+
+| Call | Answer |
+|---|---|
+| `GET /api/runs?limit=20` | The latest runs, newest first (limit 1 to 200). |
+| `GET /api/runs/{id}` | One run. 404 if there is none. |
+| `GET /api/runs/{id}/transcript` | The transcript as plain text. 404 if the run has none yet. |
+| `POST /api/runs/{id}/cancel` | Stops the run; answers with the run as it is at that moment (it becomes `CANCELLED` a moment later). 409 if it is already over. |
+| `POST /api/tasks/{id}/run-now` | Starts the task now. Optional body `{"executorId": "..."}`; default is the first executor of the task's route. 201 with the run; 404 unknown task; 400 unknown executor; 409 if the task is not `ready` or the plan has an active run. |

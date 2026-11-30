@@ -1,0 +1,40 @@
+#!/bin/sh
+# A stand-in for the Claude Code CLI, used by the runner tests. It never talks to the network.
+# Like `claude -p`, it reads the prompt from standard input, works in the current folder and
+# prints one JSON object per line. A keyword in the prompt picks what it does:
+#
+#   FAKE_SLEEP     start a child process and hang forever (for the timeout and cancel tests)
+#   FAKE_FAIL      print an error result and exit with code 1
+#   FAKE_NOCHANGE  finish fine without touching any file
+#   FAKE_COMMIT    write gleaner-fake.txt and commit it itself, as a real agent may
+#   (anything else) write the prompt to gleaner-fake.txt and leave it uncommitted
+prompt=$(cat)
+
+# The first line shows the tests which arguments and environment variables arrived.
+printf '{"type":"system","subtype":"init","fake_args":"%s","fake_env":"%s"}\n' \
+    "$*" "$(env | cut -d= -f1 | sort | tr '\n' ' ')"
+
+case "$prompt" in
+*FAKE_SLEEP*)
+    echo $$ > fake-claude.pid
+    sleep 100000 &
+    echo $! > fake-claude-child.pid
+    wait
+    ;;
+*FAKE_FAIL*)
+    echo "fake claude: something broke" >&2
+    printf '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"The fake agent failed on purpose.","num_turns":1}\n'
+    exit 1
+    ;;
+*FAKE_NOCHANGE*)
+    ;;
+*FAKE_COMMIT*)
+    printf '%s' "$prompt" > gleaner-fake.txt
+    git add -A && git commit -q -m "Agent's own commit" || exit 3
+    ;;
+*)
+    printf '%s' "$prompt" > gleaner-fake.txt
+    ;;
+esac
+
+printf '{"type":"result","subtype":"success","is_error":false,"result":"The fake answer.","num_turns":3,"permission_denials":[]}\n'
