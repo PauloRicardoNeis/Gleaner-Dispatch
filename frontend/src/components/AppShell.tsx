@@ -1,6 +1,7 @@
-// The frame around every page: the top bar with the app name and the navigation links.
-// <Outlet /> is where the router puts the current page.
+// The frame around every page: the top bar with the app name, the navigation links and the
+// pause switch. <Outlet /> is where the router puts the current page.
 import { NavLink, Outlet } from "react-router";
+import { PauseControl, PausedBanner } from "./PauseControl";
 
 const NAV_LINKS = [
   { to: "/usage", label: "Usage" },
@@ -23,8 +24,10 @@ export function AppShell() {
               </NavLink>
             ))}
           </nav>
+          <PauseControl />
         </div>
       </header>
+      <PausedBanner />
       <main className="page">
         <Outlet />
       </main>

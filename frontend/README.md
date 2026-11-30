@@ -1,8 +1,9 @@
 # Gleaner Dispatch web dashboard
 
 The browser side of Gleaner Dispatch: React + TypeScript, built with Vite. It only talks to the
-backend's JSON API. The **Usage**, **Forecast**, **Backlog** and **Settings** pages are real;
-Runs is a placeholder.
+backend's JSON API. It has five pages: **Usage**, **Forecast**, **Backlog**, **Runs** (what the
+dispatcher decided, the runs with their transcripts) and **Settings**. The top bar of every page
+has the pause switch: it shows the dispatch mode and stops or resumes all dispatching.
 
 There are two ways to run it:
 
@@ -82,8 +83,8 @@ npm run typecheck                   # shows every place in the frontend the chan
 regenerates the types. If the backend is not running it regenerates from the existing snapshot.
 
 `src/api/client.ts` wraps the types in a small `fetch` client, so `api.GET("/api/status")` only
-compiles for URLs and parameters that exist. `src/api/queries.ts` has one hook per endpoint;
-pages use those hooks.
+compiles for URLs and parameters that exist. `src/api/queries.ts` has one hook per endpoint
+(`src/api/dispatchQueries.ts` for the dispatcher and the runs); pages use those hooks.
 
 Known rough edge: springdoc marks every response field as optional, and the backend sends missing
 values as `null`. The code therefore checks fields with `!= null` before using them.
@@ -101,8 +102,15 @@ frontend/
    ├─ api/                 generated types, the client, one data hook per endpoint
    ├─ pages/               one file per page
    ├─ components/          the parts of the pages: cards, meters, charts, forms, task rows
-   └─ lib/                 pure helpers (time, labels, forecast, tasks) and their tests
+   └─ lib/                 pure helpers (time, labels, forecast, tasks, dispatch, runs,
+                           transcript) and their tests
 ```
 
-To fill in a placeholder page, edit its file in `src/pages`. For a new endpoint: regenerate the
-API types, add a hook to `src/api/queries.ts`, use it in the page.
+For a new endpoint: regenerate the API types, add a hook to `src/api/queries.ts` (or
+`dispatchQueries.ts`), use it in the page.
+
+## Refresh rates
+
+Everything reloads every 60 seconds. While a run is queued or running, the run list, that run's
+page and its open transcript reload every 5 seconds instead. The transcript is only loaded after
+"Show transcript" is clicked, and only its last 500 lines are drawn.

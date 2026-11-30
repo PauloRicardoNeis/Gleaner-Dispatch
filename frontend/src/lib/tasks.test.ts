@@ -1,7 +1,16 @@
 // Unit tests for the backlog helpers. Run with `npm test`.
 import { describe, expect, it } from "vitest";
 import type { Task } from "../api/client";
-import { actionLabel, actionsFor, codeLabel, countByStatus, formatEvery, isDeadlineNear, tasksOfTier } from "./tasks";
+import {
+  actionLabel,
+  actionsFor,
+  codeLabel,
+  countByStatus,
+  formatEvery,
+  isDeadlineNear,
+  tasksOfTier,
+  taskTitles,
+} from "./tasks";
 
 const NOW = Date.parse("2026-11-30T12:00:00Z");
 
@@ -81,5 +90,13 @@ describe("labels", () => {
     expect(formatEvery("PT1H30M")).toBe("every 1 h 30 min");
     expect(formatEvery("P2D")).toBe("every 2 d");
     expect(formatEvery("soon")).toBe("every soon");
+  });
+});
+
+describe("taskTitles", () => {
+  it("maps ids to titles and skips tasks without one", () => {
+    const tasks: Task[] = [{ id: "a", title: "First" }, { id: "b" }];
+    expect(taskTitles(tasks)).toEqual(new Map([["a", "First"]]));
+    expect(taskTitles(undefined).size).toBe(0);
   });
 });

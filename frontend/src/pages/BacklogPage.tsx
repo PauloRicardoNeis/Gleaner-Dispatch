@@ -1,14 +1,17 @@
 // Backlog page: the tasks waiting for leftover quota, grouped by tier in the order the dispatcher
 // takes them, with a "needs review" section on top, a status filter, the "Add task" form and a
-// side panel with the routes. Data comes from GET /api/tasks and reloads every 60 seconds.
+// side panel with the routes. Data comes from GET /api/tasks and reloads every 60 seconds; the
+// run list (GET /api/runs) says which run a running task belongs to.
 import { useState } from "react";
 import type { Task } from "../api/client";
+import { useRuns } from "../api/dispatchQueries";
 import { useTasks } from "../api/queries";
 import { AddTaskForm } from "../components/AddTaskForm";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { RoutesPanel } from "../components/RoutesPanel";
 import { StatusFilter } from "../components/StatusFilter";
 import { TaskRow } from "../components/TaskRow";
+import { activeRunIdByTask } from "../lib/runs";
 import { statusLabel, tasksOfTier, TIERS } from "../lib/tasks";
 import type { TaskStatus } from "../lib/tasks";
 import { useNow } from "../lib/useNow";
@@ -52,6 +55,8 @@ interface TaskListsProps {
 
 /** The "needs review" section, the filter, and one card per tier. */
 function TaskLists({ tasks, filter, onFilter, nowMs }: TaskListsProps) {
+  // If the run list fails to load, the tasks are still shown, only without their run links.
+  const activeRuns = activeRunIdByTask(useRuns().data);
   if (tasks.length === 0) {
     return (
       <p className="card empty">
@@ -81,7 +86,7 @@ function TaskLists({ tasks, filter, onFilter, nowMs }: TaskListsProps) {
           </div>
           <ul className="task-list">
             {waiting.map((task) => (
-              <TaskRow key={task.id} task={task} nowMs={nowMs} />
+              <TaskRow key={task.id} task={task} nowMs={nowMs} activeRunId={activeRuns.get(task.id ?? "")} />
             ))}
           </ul>
         </section>
@@ -104,7 +109,7 @@ function TaskLists({ tasks, filter, onFilter, nowMs }: TaskListsProps) {
             ) : (
               <ul className="task-list">
                 {tierTasks.map((task) => (
-                  <TaskRow key={task.id} task={task} nowMs={nowMs} />
+                  <TaskRow key={task.id} task={task} nowMs={nowMs} activeRunId={activeRuns.get(task.id ?? "")} />
                 ))}
               </ul>
             )}
