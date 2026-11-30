@@ -15,6 +15,12 @@ export type WindowStatus = components["schemas"]["WindowStatus"];
 export type UsageSample = components["schemas"]["UsageSample"];
 export type SampleRequest = components["schemas"]["SampleRequest"];
 export type GleanerEvent = components["schemas"]["Event"];
+export type Forecast = components["schemas"]["Forecast"];
+export type Plan = components["schemas"]["Plan"];
+export type Task = components["schemas"]["Task"];
+export type TaskRequest = components["schemas"]["TaskRequest"];
+export type Route = components["schemas"]["Route"];
+export type SourceStatus = components["schemas"]["SourceStatus"];
 
 /** A request that reached the backend (or the dev proxy) and came back with an error status. */
 export class ApiError extends Error {

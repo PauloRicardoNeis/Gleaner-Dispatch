@@ -35,6 +35,263 @@
         }
       }
     },
+    "/api/tasks": {
+      "get": {
+        "tags": [
+          "task-controller"
+        ],
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tier",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Task"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "task-controller"
+        ],
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tasks/{id}/resume": {
+      "post": {
+        "tags": [
+          "task-controller"
+        ],
+        "operationId": "resume",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tasks/{id}/pause": {
+      "post": {
+        "tags": [
+          "task-controller"
+        ],
+        "operationId": "pause",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tasks/{id}/cancel": {
+      "post": {
+        "tags": [
+          "task-controller"
+        ],
+        "operationId": "cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tasks/{id}/approve": {
+      "post": {
+        "tags": [
+          "task-controller"
+        ],
+        "operationId": "approve",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tasks/{id}": {
+      "get": {
+        "tags": [
+          "task-controller"
+        ],
+        "operationId": "one",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "task-controller"
+        ],
+        "operationId": "patch",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/usage/windows": {
       "get": {
         "tags": [
@@ -112,6 +369,60 @@
         }
       }
     },
+    "/api/usage/windows/{windowId}/forecasts": {
+      "get": {
+        "tags": [
+          "forecast-controller"
+        ],
+        "operationId": "history",
+        "parameters": [
+          {
+            "name": "windowId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1000,
+              "maximum": 10000,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Forecast"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/status": {
       "get": {
         "tags": [
@@ -125,6 +436,75 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/routes": {
+      "get": {
+        "tags": [
+          "route-controller"
+        ],
+        "operationId": "routes",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Route"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/forecasts": {
+      "get": {
+        "tags": [
+          "forecast-controller"
+        ],
+        "operationId": "latest",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Forecast"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/executors": {
+      "get": {
+        "tags": [
+          "route-controller"
+        ],
+        "operationId": "executors",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Executor"
+                  }
                 }
               }
             }
@@ -147,6 +527,29 @@
                   "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/Event"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/collectors": {
+      "get": {
+        "tags": [
+          "collectors-controller"
+        ],
+        "operationId": "collectors",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SourceStatus"
                   }
                 }
               }
@@ -235,6 +638,270 @@
           }
         }
       },
+      "EstimateRequest": {
+        "type": "object",
+        "properties": {
+          "costPercent": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxMinutes": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "SpawnRequest": {
+        "type": "object",
+        "properties": {
+          "tier": {
+            "type": "string"
+          },
+          "routeId": {
+            "type": "string"
+          },
+          "needsReview": {
+            "type": "boolean"
+          }
+        }
+      },
+      "TaskRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tier": {
+            "type": "string"
+          },
+          "rank": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "kind": {
+            "type": "string",
+            "minLength": 1
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1
+          },
+          "workspace": {
+            "$ref": "#/components/schemas/WorkspaceRequest"
+          },
+          "delivery": {
+            "type": "string"
+          },
+          "estimate": {
+            "$ref": "#/components/schemas/EstimateRequest"
+          },
+          "routeId": {
+            "type": "string"
+          },
+          "deadline": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "every": {
+            "type": "string"
+          },
+          "spawn": {
+            "$ref": "#/components/schemas/SpawnRequest"
+          },
+          "needsReview": {
+            "type": "boolean"
+          },
+          "parentTaskId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "prompt",
+          "title"
+        ]
+      },
+      "WorkspaceRequest": {
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "minLength": 1
+          },
+          "baseBranch": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo"
+        ]
+      },
+      "Estimate": {
+        "type": "object",
+        "properties": {
+          "costPercent": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxMinutes": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "Spawn": {
+        "type": "object",
+        "properties": {
+          "tier": {
+            "type": "string",
+            "enum": [
+              "SCHEDULED",
+              "BACKLOG",
+              "EVERGREEN"
+            ]
+          },
+          "routeId": {
+            "type": "string"
+          },
+          "needsReview": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Task": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string",
+            "enum": [
+              "SCHEDULED",
+              "BACKLOG",
+              "EVERGREEN"
+            ]
+          },
+          "rank": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "CODE",
+              "CHAT",
+              "ASSET"
+            ]
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "workspace": {
+            "$ref": "#/components/schemas/Workspace"
+          },
+          "delivery": {
+            "type": "string",
+            "enum": [
+              "BRANCH",
+              "COMMIT",
+              "PULL_REQUEST",
+              "CLOUD_AGENT",
+              "FILE"
+            ]
+          },
+          "estimate": {
+            "$ref": "#/components/schemas/Estimate"
+          },
+          "routeId": {
+            "type": "string"
+          },
+          "parentTaskId": {
+            "type": "string"
+          },
+          "needsReview": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "deadline": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "every": {
+            "type": "string"
+          },
+          "spawn": {
+            "$ref": "#/components/schemas/Spawn"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "YAML",
+              "API"
+            ]
+          },
+          "file": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "NEEDS_REVIEW",
+              "READY",
+              "RUNNING",
+              "DONE",
+              "FAILED",
+              "CANCELLED",
+              "PAUSED",
+              "REMOVED"
+            ]
+          },
+          "lastRunAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Workspace": {
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": "string"
+          },
+          "baseBranch": {
+            "type": "string"
+          }
+        }
+      },
+      "TaskPatch": {
+        "type": "object",
+        "properties": {
+          "rank": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "rank"
+        ]
+      },
       "UsageWindow": {
         "type": "object",
         "properties": {
@@ -256,6 +923,113 @@
           }
         }
       },
+      "Forecast": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "windowId": {
+            "type": "string"
+          },
+          "computedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resetsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "usedPercent": {
+            "type": "number",
+            "format": "double"
+          },
+          "leftoverP10": {
+            "type": "number",
+            "format": "double"
+          },
+          "leftoverP50": {
+            "type": "number",
+            "format": "double"
+          },
+          "leftoverP90": {
+            "type": "number",
+            "format": "double"
+          },
+          "cautionPercentile": {
+            "type": "number",
+            "format": "double"
+          },
+          "leftoverAtCaution": {
+            "type": "number",
+            "format": "double"
+          },
+          "reservePercent": {
+            "type": "number",
+            "format": "double"
+          },
+          "spendablePercent": {
+            "type": "number",
+            "format": "double"
+          },
+          "inProtectedHours": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OK",
+              "COLD_START",
+              "STALE"
+            ]
+          },
+          "basis": {
+            "type": "string"
+          },
+          "basisPairs": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "basisHours": {
+            "type": "number",
+            "format": "double"
+          },
+          "basisCycles": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "actualLeftover": {
+            "type": "number",
+            "format": "double"
+          },
+          "scoredAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Caution": {
+        "type": "object",
+        "properties": {
+          "percentile": {
+            "type": "number",
+            "format": "double"
+          },
+          "startReserve": {
+            "type": "number",
+            "format": "double"
+          },
+          "floor": {
+            "type": "number",
+            "format": "double"
+          },
+          "protectedHours": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
       "Plan": {
         "type": "object",
         "properties": {
@@ -273,6 +1047,9 @@
           },
           "currency": {
             "type": "string"
+          },
+          "caution": {
+            "$ref": "#/components/schemas/Caution"
           }
         }
       },
@@ -316,6 +1093,58 @@
           },
           "latest": {
             "$ref": "#/components/schemas/UsageSample"
+          },
+          "forecast": {
+            "$ref": "#/components/schemas/Forecast"
+          }
+        }
+      },
+      "Executor": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "planId": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "CLAUDE_CODE",
+              "CODEX",
+              "CODEX_CLOUD",
+              "API"
+            ]
+          },
+          "location": {
+            "type": "string"
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "model": {
+            "type": "string"
+          }
+        }
+      },
+      "Route": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "executors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Executor"
+            }
           }
         }
       },
@@ -334,6 +1163,41 @@
             "type": "string"
           },
           "message": {
+            "type": "string"
+          }
+        }
+      },
+      "SourceStatus": {
+        "type": "object",
+        "properties": {
+          "collector": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "UNKNOWN",
+              "ABSENT",
+              "WORKING",
+              "BROKEN"
+            ]
+          },
+          "lastGoodAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "brokenSince": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "failedAttempts": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lastError": {
             "type": "string"
           }
         }

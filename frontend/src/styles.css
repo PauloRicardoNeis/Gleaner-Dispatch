@@ -23,6 +23,11 @@
   --error-text: #a11b1c;
   --success-bg: #e2f4e5;
   --success-text: #0b6a1a;
+  --info-bg: #e3effc;
+  --info-text: #0f4a96;
+  /* Forecast: "spendable" is orange in the bar and in the chart; "used now" is a neutral grey */
+  --series-spendable: #e0621c;
+  --bar-used: #85857f;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -43,6 +48,10 @@
     --error-text: #f5a3a3;
     --success-bg: #12301a;
     --success-text: #8fd69c;
+    --info-bg: #12283f;
+    --info-text: #9dc8f7;
+    --series-spendable: #e76624;
+    --bar-used: #7d7d7d;
   }
 }
 
@@ -474,4 +483,544 @@ code {
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 2px;
+}
+
+/* ---------- Shared by the forecast, backlog and settings pages ---------- */
+
+/* Cards one under the other */
+.stack {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.stack > .notice {
+  margin-top: 0;
+}
+
+.notice-info {
+  background: var(--info-bg);
+  color: var(--info-text);
+}
+
+.badge-success {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+
+.badge-error {
+  background: var(--error-bg);
+  color: var(--error-text);
+}
+
+.badge-accent {
+  background: var(--info-bg);
+  color: var(--info-text);
+}
+
+.panel-intro {
+  margin-bottom: 12px;
+  font-size: 0.9rem;
+}
+
+.inline-error {
+  color: var(--error-text);
+  font-size: 0.85rem;
+}
+
+.button-secondary,
+.button-small {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 14px;
+  cursor: pointer;
+}
+
+.button-small {
+  font-size: 0.85rem;
+  border-radius: 6px;
+  padding: 3px 10px;
+}
+
+.button-secondary:hover,
+.button-small:hover {
+  background: var(--surface-sunken);
+}
+
+.button-small-primary,
+.button-small-primary:hover {
+  color: var(--accent-text);
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.button-small:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* The key under a bar or a chart: a coloured mark, then what it stands for */
+.legend {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 10px;
+  font-size: 0.8rem;
+}
+
+.swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  margin-right: 4px;
+  vertical-align: -1px;
+}
+
+.swatch-used {
+  background: var(--bar-used);
+}
+
+.swatch-spendable {
+  background: var(--series-spendable);
+}
+
+.swatch-reserve {
+  background: repeating-linear-gradient(135deg, var(--bar-used) 0 2px, transparent 2px 5px);
+  border: 1px solid var(--bar-used);
+}
+
+.swatch-range,
+.swatch-line {
+  height: 3px;
+  width: 16px;
+  border-radius: 2px;
+  background: var(--accent);
+  vertical-align: 3px;
+}
+
+.swatch-line-spendable {
+  background: var(--series-spendable);
+}
+
+.swatch-band {
+  background: var(--accent);
+  opacity: 0.3;
+}
+
+.swatch-dashed {
+  height: 0;
+  width: 16px;
+  border-radius: 0;
+  border-top: 2px dashed var(--text);
+  vertical-align: 3px;
+}
+
+/* Tables scroll sideways on a narrow screen instead of squeezing their columns */
+.table-scroll {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.table th {
+  text-align: left;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 0 16px 6px 0;
+  white-space: nowrap;
+}
+
+.table td {
+  padding: 8px 16px 8px 0;
+  border-top: 1px solid var(--border);
+  vertical-align: top;
+}
+
+/* ---------- Forecast page ---------- */
+
+.plan-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 32px;
+  padding-bottom: 16px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.plan-spendable {
+  display: grid;
+  gap: 2px;
+}
+
+.plan-spendable-value {
+  font-size: 2rem;
+  font-weight: 650;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-spendable-value.is-zero {
+  color: var(--text-muted);
+}
+
+.caution {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  font-size: 0.85rem;
+}
+
+.caution dt {
+  color: var(--text-muted);
+}
+
+.caution dd {
+  font-weight: 600;
+}
+
+/* The leftover bar: a marker row (range and dot) above a track with the coloured parts */
+.leftover {
+  margin-top: 4px;
+}
+
+.leftover-marker-row {
+  position: relative;
+  height: 14px;
+}
+
+.leftover-range {
+  position: absolute;
+  top: 5px;
+  height: 4px;
+  min-width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.leftover-median {
+  position: absolute;
+  top: 1px;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--surface);
+}
+
+.leftover-track {
+  position: relative;
+  height: 18px;
+  background: var(--meter-track);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.leftover-part {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.leftover-used {
+  background: var(--bar-used);
+}
+
+.leftover-spendable {
+  background: var(--series-spendable);
+  border-left: 2px solid var(--surface);
+  border-right: 2px solid var(--surface);
+}
+
+.leftover-reserve {
+  background: repeating-linear-gradient(135deg, var(--bar-used) 0 2px, transparent 2px 6px);
+}
+
+.leftover-scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.75rem;
+  margin-top: 2px;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.stat dt {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.stat dd {
+  font-size: 1.15rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat dd.stat-note {
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.stat-main dd {
+  border-bottom: 3px solid var(--series-spendable);
+  display: inline-block;
+}
+
+.forecast-basis {
+  margin-top: 10px;
+  font-size: 0.85rem;
+}
+
+.history {
+  margin: 0;
+}
+
+/* ---------- Backlog page ---------- */
+
+.card-attention {
+  border-left: 4px solid var(--warning-text);
+}
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 2px;
+}
+
+.filter-count {
+  font-size: 0.8rem;
+  opacity: 0.75;
+  margin-left: 2px;
+}
+
+.task-list {
+  list-style: none;
+}
+
+.task {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 16px;
+  align-items: start;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+
+.task:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.task:last-child {
+  padding-bottom: 0;
+}
+
+.task-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.task-title {
+  font: inherit;
+  font-weight: 600;
+  color: var(--text);
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.task-title:hover {
+  text-decoration: underline;
+}
+
+.task-caret {
+  display: inline-block;
+  width: 16px;
+  color: var(--text-muted);
+}
+
+.task-facts {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  margin: 4px 0 0 16px;
+  font-size: 0.85rem;
+}
+
+.task-fact-strong {
+  color: var(--warning-text);
+  font-weight: 600;
+}
+
+.task-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 16px;
+}
+
+.task-actions,
+.rank-editor,
+.rank-editor label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.rank-editor label {
+  font-size: 0.85rem;
+}
+
+.rank-editor input {
+  font: inherit;
+  font-size: 0.9rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 2px 6px;
+  width: 68px;
+}
+
+.task-detail {
+  grid-column: 1 / -1;
+  background: var(--surface-sunken);
+  border-radius: 8px;
+  padding: 12px;
+  margin-left: 16px;
+  min-width: 0;
+}
+
+.task-detail h4 {
+  margin: 0 0 4px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.task-prompt {
+  margin: 0 0 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.detail-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  font-size: 0.85rem;
+}
+
+.detail-list dt {
+  color: var(--text-muted);
+}
+
+@media (max-width: 700px) {
+  .task {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .task-controls {
+    justify-content: flex-start;
+    margin-left: 16px;
+  }
+
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* The "Add task" form: fields wrap; wide and full ones take more of the row */
+.task-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.field-wide {
+  flex: 2 1 320px;
+}
+
+.field-full {
+  flex: 1 1 100%;
+}
+
+.field textarea {
+  font: inherit;
+  font-size: 15px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 10px;
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.form-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+/* Routes side panel */
+.route {
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.route:last-child {
+  padding-bottom: 0;
+}
+
+.route-executors {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  font-size: 0.85rem;
+}
+
+.route-executors li {
+  padding: 2px 0;
+}
+
+.route-executors li span {
+  display: block;
 }
