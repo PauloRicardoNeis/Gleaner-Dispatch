@@ -88,7 +88,8 @@ final class UsageCommands {
         List<String> parts = new ArrayList<>();
         for (Map.Entry<String, JsonNode> field : dispatch.properties()) {
             JsonNode value = field.getValue();
-            if (value.isNull() || (value.isContainer() && value.isEmpty())) {
+            // Lists and nested objects (plans, decisions) belong to `gleaner dispatch`, not this one line.
+            if (value.isNull() || value.isObject() || (value.isArray() && (value.isEmpty() || value.get(0).isContainer()))) {
                 continue;
             }
             String label = Format.label(field.getKey()).toLowerCase(Locale.ROOT);
