@@ -1,0 +1,30 @@
+spring:
+  application:
+    name: gleaner-dispatch
+  datasource:
+    # SQLite keeps everything in one file. The folder is created on startup (see store.DataDirectory).
+    url: jdbc:sqlite:${gleaner.data-dir:../data}/gleaner.db
+    hikari:
+      # SQLite allows one writer at a time; one connection avoids "database is locked" errors.
+      maximum-pool-size: 1
+  flyway:
+    locations: classpath:db/migration
+
+server:
+  # Only this computer can reach the API (there is no login yet).
+  address: 127.0.0.1
+  port: ${GLEANER_PORT:8080}
+
+gleaner:
+  # Hand-edited YAML (plans.yaml, later routes and tasks) lives here. Relative to backend/.
+  config-dir: ${GLEANER_CONFIG_DIR:../config}
+  data-dir: ${GLEANER_DATA_DIR:../data}
+  scheduler:
+    # How often the main loop runs (ISO-8601 duration). PT15M = every 15 minutes.
+    tick-interval: PT15M
+    # Wait this long after startup before the first tick.
+    initial-delay: PT10S
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html

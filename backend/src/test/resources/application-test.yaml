@@ -1,0 +1,10 @@
+# Used by every test (see @ActiveProfiles("test")): an in-memory database and test plans.
+gleaner:
+  config-dir: src/test/resources/test-config
+  data-dir: build/test-data
+  scheduler:
+    # Tests call MainLoop.tick() themselves; keep the timer out of the way.
+    initial-delay: PT24H
+spring:
+  datasource:
+    url: jdbc:sqlite:file:testdb?mode=memory&cache=shared

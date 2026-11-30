@@ -1,0 +1,20 @@
+# Build output
+backend/build/
+backend/.gradle/
+backend/bin/
+.gradle/
+
+# Runtime data: SQLite file, transcripts, outbox
+data/
+
+# IDEs
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+
+# OS
+.DS_Store
+Thumbs.db
