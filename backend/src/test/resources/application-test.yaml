@@ -5,6 +5,12 @@ gleaner:
   scheduler:
     # Tests call MainLoop.tick() themselves; keep the timer out of the way.
     initial-delay: PT24H
+  collectors:
+    # Tests never touch the real sign-ins or the network; a test that needs a collector builds its own.
+    claude:
+      enabled: false
+    codex:
+      enabled: false
 spring:
   datasource:
     url: jdbc:sqlite:file:testdb?mode=memory&cache=shared

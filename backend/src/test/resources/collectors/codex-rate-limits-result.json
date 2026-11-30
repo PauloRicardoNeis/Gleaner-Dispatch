@@ -1,0 +1,17 @@
+{
+  "rateLimits": {
+    "limitId": "codex",
+    "limitName": null,
+    "primary": { "usedPercent": 25, "windowDurationMins": 300, "resetsAt": 1796014800 },
+    "secondary": { "usedPercent": 40, "windowDurationMins": 10080, "resetsAt": 1796385600 },
+    "credits": { "hasCredits": false, "unlimited": false, "balance": null },
+    "planType": "plus"
+  },
+  "rateLimitsByLimitId": {
+    "codex": {
+      "limitId": "codex",
+      "primary": { "usedPercent": 25, "windowDurationMins": 300, "resetsAt": 1796014800 },
+      "secondary": { "usedPercent": 40, "windowDurationMins": 10080, "resetsAt": 1796385600 }
+    }
+  }
+}
