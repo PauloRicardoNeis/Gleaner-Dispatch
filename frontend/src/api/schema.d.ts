@@ -17,6 +17,102 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list"];
+        put?: never;
+        post: operations["create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["resume"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{id}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["pause"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["one"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["patch"];
+        trace?: never;
+    };
     "/api/usage/windows": {
         parameters: {
             query?: never;
@@ -49,6 +145,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/usage/windows/{windowId}/forecasts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/status": {
         parameters: {
             query?: never;
@@ -65,6 +177,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/routes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["routes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/forecasts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["latest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/executors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["executors"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/events": {
         parameters: {
             query?: never;
@@ -73,6 +233,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/collectors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["collectors"];
         put?: never;
         post?: never;
         delete?: never;
@@ -111,6 +287,94 @@ export interface components {
             source?: "OAUTH_USAGE" | "CLI" | "LOGS" | "OWN_RUNS" | "MANUAL";
             note?: string;
         };
+        EstimateRequest: {
+            /** Format: double */
+            costPercent?: number;
+            /** Format: int32 */
+            maxMinutes?: number;
+        };
+        SpawnRequest: {
+            tier?: string;
+            routeId?: string;
+            needsReview?: boolean;
+        };
+        TaskRequest: {
+            id?: string;
+            title: string;
+            tier?: string;
+            /** Format: int32 */
+            rank?: number;
+            kind: string;
+            prompt: string;
+            workspace?: components["schemas"]["WorkspaceRequest"];
+            delivery?: string;
+            estimate?: components["schemas"]["EstimateRequest"];
+            routeId?: string;
+            /** Format: date-time */
+            deadline?: string;
+            every?: string;
+            spawn?: components["schemas"]["SpawnRequest"];
+            needsReview?: boolean;
+            parentTaskId?: string;
+        };
+        WorkspaceRequest: {
+            repo: string;
+            baseBranch?: string;
+        };
+        Estimate: {
+            /** Format: double */
+            costPercent?: number;
+            /** Format: int32 */
+            maxMinutes?: number;
+        };
+        Spawn: {
+            /** @enum {string} */
+            tier?: "SCHEDULED" | "BACKLOG" | "EVERGREEN";
+            routeId?: string;
+            needsReview?: boolean;
+        };
+        Task: {
+            id?: string;
+            title?: string;
+            /** @enum {string} */
+            tier?: "SCHEDULED" | "BACKLOG" | "EVERGREEN";
+            /** Format: int32 */
+            rank?: number;
+            /** @enum {string} */
+            kind?: "CODE" | "CHAT" | "ASSET";
+            prompt?: string;
+            workspace?: components["schemas"]["Workspace"];
+            /** @enum {string} */
+            delivery?: "BRANCH" | "COMMIT" | "PULL_REQUEST" | "CLOUD_AGENT" | "FILE";
+            estimate?: components["schemas"]["Estimate"];
+            routeId?: string;
+            parentTaskId?: string;
+            needsReview?: boolean;
+            enabled?: boolean;
+            /** Format: date-time */
+            deadline?: string;
+            every?: string;
+            spawn?: components["schemas"]["Spawn"];
+            /** @enum {string} */
+            source?: "YAML" | "API";
+            file?: string;
+            /** @enum {string} */
+            status?: "NEEDS_REVIEW" | "READY" | "RUNNING" | "DONE" | "FAILED" | "CANCELLED" | "PAUSED" | "REMOVED";
+            /** Format: date-time */
+            lastRunAt?: string;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+        };
+        Workspace: {
+            repo?: string;
+            baseBranch?: string;
+        };
+        TaskPatch: {
+            /** Format: int32 */
+            rank: number;
+        };
         UsageWindow: {
             id?: string;
             planId?: string;
@@ -119,12 +383,62 @@ export interface components {
             lengthMinutes?: number;
             limitUnit?: string;
         };
+        Forecast: {
+            /** Format: int64 */
+            id?: number;
+            windowId?: string;
+            /** Format: date-time */
+            computedAt?: string;
+            /** Format: date-time */
+            resetsAt?: string;
+            /** Format: double */
+            usedPercent?: number;
+            /** Format: double */
+            leftoverP10?: number;
+            /** Format: double */
+            leftoverP50?: number;
+            /** Format: double */
+            leftoverP90?: number;
+            /** Format: double */
+            cautionPercentile?: number;
+            /** Format: double */
+            leftoverAtCaution?: number;
+            /** Format: double */
+            reservePercent?: number;
+            /** Format: double */
+            spendablePercent?: number;
+            inProtectedHours?: boolean;
+            /** @enum {string} */
+            status?: "OK" | "COLD_START" | "STALE";
+            basis?: string;
+            /** Format: int32 */
+            basisPairs?: number;
+            /** Format: double */
+            basisHours?: number;
+            /** Format: int32 */
+            basisCycles?: number;
+            /** Format: double */
+            actualLeftover?: number;
+            /** Format: date-time */
+            scoredAt?: string;
+        };
+        Caution: {
+            /** Format: double */
+            percentile?: number;
+            /** Format: double */
+            startReserve?: number;
+            /** Format: double */
+            floor?: number;
+            /** Format: double */
+            protectedHours?: number;
+        };
         Plan: {
             id?: string;
             provider?: string;
             name?: string;
             monthlyCost?: number;
             currency?: string;
+            caution?: components["schemas"]["Caution"];
         };
         PlanStatus: {
             plan?: components["schemas"]["Plan"];
@@ -139,6 +453,21 @@ export interface components {
             windowId?: string;
             kind?: string;
             latest?: components["schemas"]["UsageSample"];
+            forecast?: components["schemas"]["Forecast"];
+        };
+        Executor: {
+            id?: string;
+            planId?: string;
+            /** @enum {string} */
+            type?: "CLAUDE_CODE" | "CODEX" | "CODEX_CLOUD" | "API";
+            location?: string;
+            skills?: string[];
+            model?: string;
+        };
+        Route: {
+            id?: string;
+            name?: string;
+            executors?: components["schemas"]["Executor"][];
         };
         Event: {
             /** Format: int64 */
@@ -147,6 +476,19 @@ export interface components {
             at?: string;
             type?: string;
             message?: string;
+        };
+        SourceStatus: {
+            collector?: string;
+            source?: string;
+            /** @enum {string} */
+            state?: "UNKNOWN" | "ABSENT" | "WORKING" | "BROKEN";
+            /** Format: date-time */
+            lastGoodAt?: string;
+            /** Format: date-time */
+            brokenSince?: string;
+            /** Format: int32 */
+            failedAttempts?: number;
+            lastError?: string;
         };
     };
     responses: never;
@@ -177,6 +519,189 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["UsageSample"];
+                };
+            };
+        };
+    };
+    list: {
+        parameters: {
+            query?: {
+                status?: string;
+                tier?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Task"][];
+                };
+            };
+        };
+    };
+    create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Task"];
+                };
+            };
+        };
+    };
+    resume: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Task"];
+                };
+            };
+        };
+    };
+    pause: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Task"];
+                };
+            };
+        };
+    };
+    cancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Task"];
+                };
+            };
+        };
+    };
+    approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Task"];
+                };
+            };
+        };
+    };
+    one: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Task"];
+                };
+            };
+        };
+    };
+    patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskPatch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Task"];
                 };
             };
         };
@@ -226,6 +751,31 @@ export interface operations {
             };
         };
     };
+    history: {
+        parameters: {
+            query?: {
+                since?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                windowId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Forecast"][];
+                };
+            };
+        };
+    };
     status: {
         parameters: {
             query?: never;
@@ -246,6 +796,66 @@ export interface operations {
             };
         };
     };
+    routes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Route"][];
+                };
+            };
+        };
+    };
+    latest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Forecast"][];
+                };
+            };
+        };
+    };
+    executors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Executor"][];
+                };
+            };
+        };
+    };
     events: {
         parameters: {
             query?: never;
@@ -262,6 +872,26 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["Event"][];
+                };
+            };
+        };
+    };
+    collectors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["SourceStatus"][];
                 };
             };
         };

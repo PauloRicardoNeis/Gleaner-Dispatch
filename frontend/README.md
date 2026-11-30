@@ -1,10 +1,17 @@
 # Gleaner Dispatch web dashboard
 
 The browser side of Gleaner Dispatch: React + TypeScript, built with Vite. It only talks to the
-backend's JSON API. Today the **Usage** page is real; Forecast, Backlog, Runs and Settings are
-placeholders.
+backend's JSON API. The **Usage**, **Forecast**, **Backlog** and **Settings** pages are real;
+Runs is a placeholder.
 
-## Run it next to the backend
+There are two ways to run it:
+
+| Mode | Processes | Address | Use it for |
+| --- | --- | --- | --- |
+| Dev mode | backend + Vite dev server | http://localhost:5173 | Changing the dashboard: edits show up at once |
+| Single jar | backend only | http://localhost:8080 | Just using the app; no Node at run time |
+
+## Dev mode: two processes
 
 You need **Node 22** (it brings `npm`).
 
@@ -22,6 +29,26 @@ npm run dev
 Open http://localhost:5173. The dev server forwards `/api` and `/v3` to the backend on
 http://localhost:8080, so there is nothing to configure. If the backend runs on another port:
 `GLEANER_BACKEND=http://localhost:8091 npm run dev`.
+
+## Single-jar mode: the backend serves the dashboard
+
+```bash
+cd backend
+./gradlew build -PwithFrontend     # needs Node 22 on the PATH, only for this build
+java -jar build/libs/gleaner-dispatch-0.1.0-SNAPSHOT.jar
+```
+
+Open http://localhost:8080. The API stays at `/api`, the API docs at `/swagger-ui.html`.
+
+What `-PwithFrontend` does (see the end of `backend/build.gradle.kts`): it runs `npm ci` and
+`npm run build` here, then copies `frontend/dist` into the jar as static files. The class
+`api/SpaForwardController.java` in the backend makes page addresses such as `/backlog` work when
+you open or reload them directly. When you add a page to `src/App.tsx`, add its address there too.
+
+Without the flag the backend builds exactly as before and needs no Node. One thing to know: if a
+`frontend/dist` folder already exists (from an earlier `npm run build`), a plain `./gradlew build`
+or `bootRun` copies it into the app as it is, without rebuilding it. Delete `frontend/dist` if you
+do not want that.
 
 ## Commands
 
@@ -73,8 +100,8 @@ frontend/
    ├─ styles.css           the one stylesheet; light and dark follow the operating system
    ├─ api/                 generated types, the client, one data hook per endpoint
    ├─ pages/               one file per page
-   ├─ components/          the parts of the pages: cards, meter, chart, form
-   └─ lib/                 pure helpers (time formatting, labels) and their tests
+   ├─ components/          the parts of the pages: cards, meters, charts, forms, task rows
+   └─ lib/                 pure helpers (time, labels, forecast, tasks) and their tests
 ```
 
 To fill in a placeholder page, edit its file in `src/pages`. For a new endpoint: regenerate the
