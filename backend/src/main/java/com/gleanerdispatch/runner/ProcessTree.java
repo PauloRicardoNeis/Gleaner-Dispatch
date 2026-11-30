@@ -1,0 +1,96 @@
+package com.gleanerdispatch.runner;
+
+import java.io.IOException;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+
+/**
+ * Stops a child process together with everything it started. CLI agents are often a small
+ * launcher that starts the real program, which in turn starts shells and build tools; killing
+ * only the launcher would leave the rest running and spending quota.
+ *
+ * <p>The hard part is a process that starts a child at the very moment we look: the child is
+ * missing from our list, and once its parent is dead it can no longer be found. So on Linux
+ * and macOS the tree is frozen first (SIGSTOP, which a process cannot ignore and under which
+ * it cannot start anything), then listed again until no new process turns up, and only then
+ * told to stop.
+ */
+public final class ProcessTree {
+
+    private static final boolean WINDOWS = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+    /** A tree that still grows after this many looks is growing faster than we can freeze it; go on with what we have. */
+    private static final int MAX_ROUNDS = 20;
+
+    private ProcessTree() {
+    }
+
+    /**
+     * Asks the process and all its descendants to stop (SIGTERM on Linux and macOS, so they can
+     * clean up), waits up to {@code grace}, then kills whatever is still alive.
+     */
+    public static void kill(Process process, Duration grace) {
+        Set<ProcessHandle> all = freeze(process.toHandle());
+        // A frozen process receives the request to stop as soon as it is woken again.
+        all.forEach(ProcessHandle::destroy);
+        signal("CONT", all);
+        CompletableFuture<?>[] exits = all.stream().map(ProcessHandle::onExit).toArray(CompletableFuture[]::new);
+        try {
+            CompletableFuture.allOf(exits).get(grace.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException | ExecutionException e) {
+            // some are still alive; they are killed below
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        all.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
+    }
+
+    /** Freezes the process and its descendants where the system allows it, and returns all of them. */
+    private static Set<ProcessHandle> freeze(ProcessHandle root) {
+        Set<ProcessHandle> seen = new LinkedHashSet<>();
+        seen.add(root);
+        signal("STOP", List.of(root));
+        for (int round = 0; round < MAX_ROUNDS; round++) {
+            List<ProcessHandle> fresh = root.descendants().filter(seen::add).toList();
+            if (fresh.isEmpty()) {
+                break;
+            }
+            signal("STOP", fresh);
+        }
+        return seen;
+    }
+
+    /**
+     * Sends a signal with the system's {@code kill} program, because Java itself can only ask a
+     * process to end or kill it. Does nothing on Windows or when {@code kill} is missing; the tree is
+     * then stopped without being frozen first, which is the best that can be done there.
+     */
+    private static void signal(String name, Collection<ProcessHandle> processes) {
+        if (WINDOWS || processes.isEmpty()) {
+            return;
+        }
+        List<String> command = new ArrayList<>(List.of("kill", "-" + name));
+        processes.forEach(process -> command.add(String.valueOf(process.pid())));
+        try {
+            Process kill = new ProcessBuilder(command)
+                    .redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .start();
+            if (!kill.waitFor(5, TimeUnit.SECONDS)) {
+                kill.destroyForcibly();
+            }
+        } catch (IOException e) {
+            // no kill program here
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+}

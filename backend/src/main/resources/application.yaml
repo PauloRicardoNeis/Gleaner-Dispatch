@@ -88,6 +88,82 @@ gleaner:
     short-window-min-spendable: 10
     # Rows of the dispatch_decision table older than this are deleted (ISO-8601, P14D = 14 days).
     keep-decisions: P14D
+  runner:
+    # The runner launches CLI agents and holds the sign-ins. See docs/runner.md.
+    # How many runs may work at the same time; more wait as "queued". (One run per plan is a separate rule.)
+    max-concurrent-runs: 2
+    # Stopping a run: ask its processes to stop, wait this long, then kill what is still alive.
+    kill-grace: PT5S
+    # "git" and "gh" search your PATH; full paths also work. gh is only used to open draft pull requests.
+    git-binary: git
+    gh-binary: gh
+    # Give up on one git or gh command (a fetch, a push) after this long.
+    tool-timeout: PT5M
+    claude-code:
+      # "claude" searches your PATH; a full path also works.
+      binary: claude
+      # stream-json records every step in the transcript; json records only the final result.
+      output-format: stream-json
+      # The agent stops (and the run fails) after this many turns. 0 = no limit.
+      max-turns: 40
+      # Code tasks. acceptEdits: file edits inside the worktree need no approval. Everything else
+      # must be on the allowed-tools list, or it is refused (nobody is there to approve it).
+      permission-mode: acceptEdits
+      # Tools and shell commands that run without asking, in Claude Code's permission rule syntax.
+      # To let the agent run your tests, add for example "Bash(./gradlew test *)" or "Bash(npm test *)".
+      allowed-tools:
+        - Read
+        - Edit
+        - Write
+        - Glob
+        - Grep
+        - Bash(git status *)
+        - Bash(git diff *)
+        - Bash(git log *)
+        - Bash(git add *)
+        - Bash(git commit *)
+      # Chat tasks run in an empty folder and can change nothing. dontAsk: whatever is not allowed is refused.
+      chat-permission-mode: dontAsk
+      # The only built-in tools a chat task has at all (--tools), and the ones it may use without asking.
+      chat-tools: [Read, Glob, Grep, WebSearch, WebFetch]
+      chat-allowed-tools: [WebSearch, WebFetch]
+      # Added to the end of the command line as they are, one list item per argument.
+      # The flags that switch permission checks off are refused at startup.
+      extra-args: []
+      # The only environment variables the agent's process gets. Deliberately not on the list:
+      # ANTHROPIC_API_KEY (the run would be billed to the API instead of your subscription) and
+      # anything else the daemon happens to have, such as tokens for other services.
+      env-passthrough:
+        - PATH
+        - HOME
+        - USER
+        - LOGNAME
+        - SHELL
+        - LANG
+        - LC_ALL
+        - LC_CTYPE
+        - TZ
+        - TERM
+        - TMPDIR
+        # Where Claude Code keeps its settings and sign-in, when you moved them.
+        - CLAUDE_CONFIG_DIR
+        - XDG_CONFIG_HOME
+        - XDG_DATA_HOME
+        - XDG_STATE_HOME
+        - XDG_CACHE_HOME
+        # Needed only behind a company proxy.
+        - HTTPS_PROXY
+        - HTTP_PROXY
+        - NO_PROXY
+        - NODE_EXTRA_CA_CERTS
+        # Windows equivalents of HOME and TMPDIR.
+        - USERPROFILE
+        - APPDATA
+        - LOCALAPPDATA
+        - SYSTEMROOT
+        - PATHEXT
+        - TEMP
+        - TMP
 
 springdoc:
   swagger-ui:

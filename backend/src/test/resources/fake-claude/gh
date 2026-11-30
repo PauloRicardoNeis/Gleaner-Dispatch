@@ -1,0 +1,6 @@
+#!/bin/sh
+# A stand-in for GitHub's CLI, used by the runner tests. It writes its arguments next to itself
+# (gh.args) and answers `gh pr create` with a made-up pull request URL, as the real one does.
+echo "$*" > "$0.args"
+echo "Creating draft pull request for the test"
+echo "https://github.com/example/my-app/pull/7"
