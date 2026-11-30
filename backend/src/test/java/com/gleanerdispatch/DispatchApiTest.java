@@ -1,7 +1,6 @@
 package com.gleanerdispatch;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
@@ -35,6 +34,7 @@ import com.gleanerdispatch.dispatch.DispatchOutcome;
 import com.gleanerdispatch.dispatch.DispatchService;
 import com.gleanerdispatch.dispatch.PauseService;
 import com.gleanerdispatch.dispatch.RunLauncher;
+import com.gleanerdispatch.dispatch.RunnerRunLauncher;
 import com.gleanerdispatch.scheduler.MainLoop;
 import com.gleanerdispatch.store.EventRepository;
 import com.gleanerdispatch.usage.NewUsageSample;
@@ -273,11 +273,17 @@ class DispatchApiTest {
     }
 
     @Test
-    void withoutARunnerTheFallbackLauncherIsNeverBusyAndStartsNothing() {
+    void theLauncherIsTheRealOneAndDryRunNeverCallsIt() {
+        // The app's own launcher replaces the "runner not connected" fallback (see RunLauncherFallbackTest).
+        assertThat(launcher).isInstanceOf(RunnerRunLauncher.class);
         assertThat(launcher.isPlanBusy("test-plan")).isFalse();
-        assertThatThrownBy(() -> launcher.launch(backlog.get("tests-billing-module"), backlog.executors().get(0)))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("runner not connected");
+
+        DispatchTestData.recordHistory(usage);
+        mainLoop.tick();
+
+        assertThat(dispatchEvents()).containsExactly(BILLING_EVENT);
+        assertThat(launcher.isPlanBusy("test-plan")).isFalse();
+        assertThat(backlog.get("tests-billing-module").status()).isEqualTo(TaskStatus.READY);
     }
 
     private List<String> dispatchEvents() {

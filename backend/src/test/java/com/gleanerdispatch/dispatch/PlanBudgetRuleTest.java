@@ -61,12 +61,26 @@ class PlanBudgetRuleTest {
     }
 
     @Test
-    void aShortWindowInProtectedHoursClosesThePlan() {
-        forecasts.put(WEEK.id(), forecast(WEEK, 9, ForecastStatus.OK, false, NOW));
-        forecasts.put(FIVE_HOUR.id(), forecast(FIVE_HOUR, 0, ForecastStatus.OK, true, NOW));
+    void theProtectedHoursOfTheLongestWindowCloseThePlan() {
+        forecasts.put(WEEK.id(), forecast(WEEK, 0, ForecastStatus.OK, true, NOW));
+        forecasts.put(FIVE_HOUR.id(), forecast(FIVE_HOUR, 60, ForecastStatus.OK, false, NOW));
 
         assertThat(budget(FIVE_HOUR, WEEK).budgetPercent()).isEqualTo(0.0);
-        assertThat(budget(FIVE_HOUR, WEEK).reason()).contains("protected hours");
+        assertThat(budget(FIVE_HOUR, WEEK).reason())
+                .isEqualTo("window claude-max.seven_day: inside the protected hours before its reset");
+    }
+
+    @Test
+    void protectedHoursNeverApplyToAShorterWindow() {
+        // A forecast from before the rule changed may still carry the flag on a short window; it is ignored.
+        forecasts.put(WEEK.id(), forecast(WEEK, 9, ForecastStatus.OK, false, NOW));
+        forecasts.put(FIVE_HOUR.id(), forecast(FIVE_HOUR, 60, ForecastStatus.OK, true, NOW));
+        forecasts.put(SONNET.id(), forecast(SONNET, 30, ForecastStatus.OK, true, NOW));
+
+        PlanBudget budget = budget(FIVE_HOUR, WEEK, SONNET);
+
+        assertThat(budget.budgetPercent()).isEqualTo(9.0);
+        assertThat(budget.windows()).extracting(PlanBudget.WindowBudget::open).containsExactly(true, true, true);
     }
 
     @Test

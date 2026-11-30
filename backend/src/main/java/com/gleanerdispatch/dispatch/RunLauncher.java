@@ -5,8 +5,12 @@ import com.gleanerdispatch.backlog.Task;
 
 /**
  * The dispatcher's door to the runner. The dispatcher decides which task goes to which
- * executor; whoever implements this starts the run. If no bean implements it, a fallback that
- * starts nothing is used (see {@link RunLauncherFallbackConfiguration}).
+ * executor; whoever implements this starts the run. The app's implementation is
+ * {@link RunnerRunLauncher}, which hands the task to {@link RunService}. If no bean implemented
+ * it, a fallback that starts nothing would be used (see {@link RunLauncherFallbackConfiguration}).
+ *
+ * <p>An implementation must not depend on {@link DispatchService}: the dispatcher looks its
+ * launcher up on first use, and a launcher that needs the dispatcher would close a circle.
  */
 public interface RunLauncher {
 

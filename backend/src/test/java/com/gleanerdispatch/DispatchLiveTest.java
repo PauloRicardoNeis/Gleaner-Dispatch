@@ -78,6 +78,7 @@ class DispatchLiveTest {
         }
 
         @Bean
+        @Primary // the app's real launcher (RunnerRunLauncher) exists too; this one stands in for it
         FakeLauncher fakeLauncher(@Lazy BacklogService backlog) {
             return new FakeLauncher(backlog);
         }

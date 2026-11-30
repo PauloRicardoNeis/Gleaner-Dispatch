@@ -105,6 +105,11 @@ public class ProviderCollector implements UsageCollector {
     }
 
     @Override
+    public boolean readsProvider(String provider) {
+        return this.provider.equals(provider);
+    }
+
+    @Override
     public synchronized List<NewUsageSample> collect() {
         List<UsageWindow> targets = providerWindows();
         if (targets.isEmpty()) {

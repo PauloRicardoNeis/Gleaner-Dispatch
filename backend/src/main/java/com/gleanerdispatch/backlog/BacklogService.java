@@ -60,6 +60,8 @@ public class BacklogService {
 
     private static final Logger log = LoggerFactory.getLogger(BacklogService.class);
     private static final String ROUTES_FILE = "routes.yaml";
+    /** The most {@code spawn_error} events one run writes for single entries; the rest are counted in one line. */
+    private static final int MAX_SPAWN_ERROR_EVENTS = 10;
 
     private final Path routesFile;
     private final Path tasksDir;
@@ -469,6 +471,78 @@ public class BacklogService {
         return get(id);
     }
 
+    /**
+     * Files the follow-up tasks an evergreen template wrote in its answer ({@link SpawnedTasks}
+     * reads them). Each one goes through {@link #create} with the template's spawn settings,
+     * so it gets a file in config/tasks like any other task and, by default, waits for review.
+     *
+     * <p>Nothing here throws for a bad answer. An entry that is not a valid task is skipped
+     * with a {@code spawn_error} event, a task the template already filed and that is still
+     * open is skipped with a {@code spawn_skipped} event, and at most {@code max} tasks are
+     * filed per run; what is over the limit is dropped with one {@code spawn_error} event.
+     *
+     * @param answer the text the run wrote to the outbox
+     * @param runId  for the event messages
+     * @return the tasks that were filed
+     */
+    public List<Task> fileSpawnedTasks(Task template, String answer, long runId, int max) {
+        String who = "Run %d of '%s'".formatted(runId, template.id());
+        SpawnedTasks.Parsed parsed = SpawnedTasks.parse(answer, template);
+        if (parsed.problem() != null) {
+            events.append(clock.instant(), "spawn_error", "%s filed no tasks: %s".formatted(who, parsed.problem()));
+            return List.of();
+        }
+        List<Task> filed = new ArrayList<>();
+        int overLimit = 0;
+        int errors = 0;
+        for (SpawnedTasks.Entry entry : parsed.entries()) {
+            String problem = entry.error();
+            if (problem == null && filed.size() >= max) {
+                overLimit++;
+                continue;
+            }
+            if (problem == null && hasOpenTaskFrom(template.id(), entry.task().title())) {
+                events.append(clock.instant(), "spawn_skipped",
+                        "%s: %s was not filed again, an open task with that title from this template exists"
+                                .formatted(who, entry.label()));
+                continue;
+            }
+            if (problem == null) {
+                try {
+                    Task task = create(entry.task());
+                    filed.add(task);
+                    events.append(clock.instant(), "task_spawned", "%s filed task '%s' (%s); %s".formatted(who, task.id(),
+                            task.title(), task.status() == TaskStatus.NEEDS_REVIEW ? "it waits for your review" : "it is ready"));
+                    continue;
+                } catch (IllegalArgumentException | TaskConflictException e) {
+                    problem = e.getMessage();
+                }
+            }
+            errors++;
+            // A broken answer can hold many bad entries; the log gets the first few.
+            if (errors <= MAX_SPAWN_ERROR_EVENTS) {
+                events.append(clock.instant(), "spawn_error", "%s: %s was not filed: %s".formatted(who, entry.label(), problem));
+            }
+        }
+        if (errors > MAX_SPAWN_ERROR_EVENTS) {
+            events.append(clock.instant(), "spawn_error", "%s: %d more invalid entr%s not filed".formatted(who,
+                    errors - MAX_SPAWN_ERROR_EVENTS, errors - MAX_SPAWN_ERROR_EVENTS == 1 ? "y was" : "ies were"));
+        }
+        if (overLimit > 0) {
+            events.append(clock.instant(), "spawn_error",
+                    "%s: %d more task(s) were ignored, one run may file at most %d (gleaner.dispatch.max-spawned-tasks)"
+                            .formatted(who, overLimit, max));
+        }
+        return filed;
+    }
+
+    /** True when the template already filed a task with this title that is not finished, cancelled or removed. */
+    private boolean hasOpenTaskFrom(String templateId, String title) {
+        Set<TaskStatus> closed = EnumSet.of(TaskStatus.DONE, TaskStatus.CANCELLED, TaskStatus.REMOVED);
+        return tasks.findAll().stream().anyMatch(task -> templateId.equals(task.parentTaskId())
+                && !closed.contains(task.status()) && task.title().equalsIgnoreCase(title.strip()));
+    }
+
     // ---------------------------------------------------------------- status changes by the owner
 
     /** {@code needs_review} to {@code ready}: the owner accepts a task filed by an agent or spawned by a template. */
@@ -519,6 +593,16 @@ public class BacklogService {
      */
     public Task markFailed(String id) {
         return finishRun(id, TaskStatus.FAILED);
+    }
+
+    /**
+     * A run was stopped because its plan (or everything) was paused. Nothing is wrong with the
+     * task, so it goes back to {@code ready} and is picked again once the pause is lifted. An
+     * evergreen template's last run is not stamped: the run did not finish, so it does not
+     * have to wait {@code every} before the next try.
+     */
+    public Task markInterrupted(String id) {
+        return changeStatus(id, "put back", EnumSet.of(TaskStatus.RUNNING), TaskStatus.READY);
     }
 
     private Task finishRun(String id, TaskStatus outcome) {

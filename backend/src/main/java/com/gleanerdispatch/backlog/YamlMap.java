@@ -51,7 +51,8 @@ final class YamlMap {
         return of(document, "");
     }
 
-    private static YamlMap of(Object value, String where) {
+    /** Wraps a value SnakeYAML already built; it must be a mapping. {@code where} names it in error messages. */
+    static YamlMap of(Object value, String where) {
         if (!(value instanceof Map<?, ?> map)) {
             throw new InvalidConfigException(
                     (where.isEmpty() ? "the file" : where) + " must be a block of 'key: value' lines");

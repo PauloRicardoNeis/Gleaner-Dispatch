@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.ToDoubleFunction;
 
 import com.gleanerdispatch.backlog.Executor;
 import com.gleanerdispatch.backlog.Task;
@@ -56,11 +57,24 @@ public final class DispatchDecider {
      */
     public static List<Choice> decide(List<Task> candidates, Map<String, List<Executor>> routes,
             Map<String, Double> budgets, Set<String> pausedPlans, Set<String> busyPlans, boolean oneRunPerPlan) {
+        return decide(candidates, routes, budgets, pausedPlans, busyPlans, oneRunPerPlan,
+                task -> task.estimate().costPercent());
+    }
+
+    /**
+     * The same, with the cost of each task given by the caller instead of read from the task's
+     * file. {@link DispatchService} passes the estimate learned from past runs.
+     *
+     * @param cost what one run of a task is expected to cost, in percent of the plan's longest window
+     */
+    public static List<Choice> decide(List<Task> candidates, Map<String, List<Executor>> routes,
+            Map<String, Double> budgets, Set<String> pausedPlans, Set<String> busyPlans, boolean oneRunPerPlan,
+            ToDoubleFunction<Task> cost) {
         Map<String, Double> remaining = new HashMap<>(budgets);
         Set<String> takenThisPass = new HashSet<>();
         List<Choice> choices = new ArrayList<>();
         for (Task task : candidates) {
-            double cost = task.estimate().costPercent();
+            double taskCost = cost.applyAsDouble(task);
             List<Executor> executors = routes.get(task.routeId());
             if (executors == null) {
                 choices.add(new Choice(task, null, "route '%s' does not exist".formatted(task.routeId()), null));
@@ -84,9 +98,9 @@ public final class DispatchDecider {
                     obstacle = "plan %s already has a run in progress".formatted(plan);
                 } else if (takenThisPass.contains(plan)) {
                     obstacle = "plan %s was already given a task in this tick (one run per plan)".formatted(plan);
-                } else if (cost > left + TOLERANCE) {
+                } else if (taskCost > left + TOLERANCE) {
                     obstacle = "plan %s has %s%% spendable, the task needs %s%%".formatted(
-                            plan, Percent.text(left), Percent.text(cost));
+                            plan, Percent.text(left), Percent.text(taskCost));
                 } else {
                     obstacle = null;
                 }
@@ -94,7 +108,7 @@ public final class DispatchDecider {
                     passedOver.add(executor.id() + ": " + obstacle);
                     continue;
                 }
-                remaining.put(plan, Math.max(0, left - cost));
+                remaining.put(plan, Math.max(0, left - taskCost));
                 if (oneRunPerPlan) {
                     takenThisPass.add(plan);
                 }

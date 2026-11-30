@@ -18,6 +18,14 @@ All amounts are percent of the window.
    readings in a cycle gives "X percent was spent between 14:00 and 14:15". A small dip counts
    as zero.
 
+   **The app's own runs are left out** (`OwnRuns`, called from `ForecastService.excludeOwnRuns`).
+   The baseline should describe your normal burn. If runs the app dispatched were learned too,
+   every run would make the plan look busier and the app would talk itself out of spending. So
+   every span that overlaps one of the app's runs on the same plan is dropped, whole: its burn
+   and its time both leave the baseline, and that stretch counts as "not observed" instead of
+   "observed as quiet". Little is lost, because a reading is taken right before a run starts
+   and right after it ends, so the dropped spans fit the run closely.
+
 3. **Learn the normal burn per hour of the week** (`BurnBaseline`). There are 168 buckets,
    Monday 00:00 to Sunday 23:00, in the time zone from `gleaner.forecast.zone`. Each burn span
    is spread evenly over the clock hours it touches. A bucket's rate is all burn seen in it
@@ -54,7 +62,11 @@ All amounts are percent of the window.
    spendable(t) = max(0, leftover at the caution percentile - reserve(t))
    ```
 
-   Inside the plan's `protected-hours` before a reset, spendable is 0.
+   Inside the plan's `protected-hours` before a reset, spendable is 0. **This applies to the
+   plan's longest window only** (`SpendableRule.forWindow`): `protected-hours: 6` means "not in
+   the last 6 hours of the week". A shorter window is never protected, because a 5-hour window
+   is always within 6 hours of its reset and would never open. A window with unknown length is
+   never protected. If no window of the plan has a known length, nothing is protected.
 
 `ForecastCalculator` runs steps 3 to 6 and adds the safety rules below. `ForecastService`
 loads the readings, stores the result in the `forecast` table, and scores old forecasts.
@@ -65,7 +77,7 @@ loads the readings, stores the result in the `forecast` table, and scores old fo
 |---|---|---|
 | Too little history: the sample pairs cover less than `min-history` (24 h) or there are fewer than `min-pairs` (12) | `COLD_START` | Spendable is 0. A rough range is still shown if there is any history. |
 | Latest reading older than `stale-after-ticks` (2) scheduler ticks, or the window has reset since the latest reading | `STALE` | Spendable is 0. |
-| Inside the protected last hours | `OK`, `inProtectedHours: true` | Spendable is 0. |
+| Inside the protected last hours of the plan's longest window | `OK`, `inProtectedHours: true` | Spendable is 0. Other windows never have `inProtectedHours: true`. |
 | Next reset time not reported and not inferable | no forecast row | The plan's spendable amount is 0. |
 
 The `basis` field of every forecast says in one sentence what the numbers rest on, or why
@@ -103,8 +115,10 @@ burn 0.5% per hour.
 
 ## Known limits
 
-- The app's own runs are not excluded from the baseline yet. The hook is
-  `ForecastService.excludeOwnRuns`; slice 7 fills it in.
+- Own runs are excluded by time, not by amount. What you used yourself while a run was going is
+  dropped with it. If a provider's meter lags, a little of a run's usage can show up after the
+  run ended and is then learned as yours. On a plan without a working collector the readings are
+  far apart, so one run can remove hours from the baseline.
 - The frames overlap heavily, so with only a few weeks of history the percentiles rest on few
   truly independent weeks. Treat p10 as "careful", not as an exact 1-in-10 promise.
 - Scoring trusts the reset time the forecast was made with. If a provider moves a reset

@@ -37,7 +37,9 @@ import com.gleanerdispatch.usage.Plan;
  * the end of every tick: it works out each plan's budget from the forecasts
  * ({@link PlanBudgetRule}), asks the backlog for candidates, lets {@link DispatchDecider}
  * pick, and stores every decision. In dry-run mode (the default) that is all; in live mode
- * the picked tasks go to the {@link RunLauncher}. docs/dispatch.md explains the rules.
+ * the picked tasks go to the {@link RunLauncher}, which starts a run on the runner. A task's
+ * cost is the estimate from {@link EstimateService}: the owner's guess, refined from what
+ * past runs really cost. docs/dispatch.md explains the rules.
  */
 @Service
 @EnableConfigurationProperties(DispatchProperties.class)
@@ -56,13 +58,14 @@ public class DispatchService {
     private final DispatchDecisionRepository decisions;
     private final EventRepository events;
     private final ObjectProvider<RunLauncher> launcher;
+    private final EstimateService estimates;
     private final Duration forecastFreshFor;
     private final Clock clock;
 
     public DispatchService(DispatchProperties settings, PauseService pauses, BacklogService backlog,
             ForecastService forecasts, PlanRepository plans, UsageWindowRepository windows,
             DispatchDecisionRepository decisions, EventRepository events, ObjectProvider<RunLauncher> launcher,
-            ForecastProperties forecastSettings,
+            EstimateService estimates, ForecastProperties forecastSettings,
             @Value("${gleaner.scheduler.tick-interval}") Duration tickInterval, Clock clock) {
         this.settings = settings;
         this.pauses = pauses;
@@ -74,6 +77,7 @@ public class DispatchService {
         this.events = events;
         // Looked up on first use, so a launcher that itself needs this service can still be built.
         this.launcher = launcher;
+        this.estimates = estimates;
         this.forecastFreshFor = tickInterval.multipliedBy(forecastSettings.staleAfterTicks());
         this.clock = clock;
     }
@@ -107,8 +111,11 @@ public class DispatchService {
             if (candidates.isEmpty()) {
                 made.add(idle(tick, now, mode, "no ready tasks"));
             }
-            for (DispatchDecider.Choice choice : decide(candidates)) {
-                made.add(act(choice, tick, now, mode));
+            // What each task is expected to cost: the owner's guess, refined from past runs.
+            Map<String, TaskEstimate> costs = new HashMap<>();
+            candidates.forEach(task -> costs.put(task.id(), estimates.estimateFor(task)));
+            for (DispatchDecider.Choice choice : decide(candidates, costs)) {
+                made.add(act(choice, costs.get(choice.task().id()), tick, now, mode));
             }
         }
         made.forEach(decisions::insert);
@@ -119,7 +126,7 @@ public class DispatchService {
         return decisions.findLatestTick();
     }
 
-    private List<DispatchDecider.Choice> decide(List<Task> candidates) {
+    private List<DispatchDecider.Choice> decide(List<Task> candidates, Map<String, TaskEstimate> costs) {
         Map<String, List<Executor>> routes = new HashMap<>();
         for (Task task : candidates) {
             if (!routes.containsKey(task.routeId())) {
@@ -144,19 +151,31 @@ public class DispatchService {
         }
         // One run per plan at a time holds in both modes: live mode would otherwise start two
         // runs on one plan in the same tick, and dry-run should show what live would do.
-        return DispatchDecider.decide(candidates, routes, budgets, pauses.pausedPlans(), busy, true);
+        return DispatchDecider.decide(candidates, routes, budgets, pauses.pausedPlans(), busy, true,
+                task -> costs.get(task.id()).percent());
     }
 
-    /** Dry-run: only write the choice down. Live: hand a picked task to the launcher. */
-    private DispatchDecision act(DispatchDecider.Choice choice, long tick, Instant now, DispatchMode mode) {
+    /**
+     * Dry-run: only write the choice down. Live: hand a picked task to the launcher. When past
+     * runs changed the task's estimate, the reason says so.
+     */
+    private DispatchDecision act(DispatchDecider.Choice choice, TaskEstimate estimate, long tick, Instant now,
+            DispatchMode mode) {
         Task task = choice.task();
         Executor executor = choice.executor();
         DispatchOutcome outcome;
         String reason = choice.reason();
+        if (estimate.learned()) {
+            reason += "; estimate %s%%: %s".formatted(Percent.text(estimate.percent()), estimate.source());
+        }
         if (executor == null) {
             outcome = DispatchOutcome.SKIPPED;
         } else if (mode == DispatchMode.DRY_RUN) {
             outcome = DispatchOutcome.WOULD_RUN;
+        } else if (pauses.isPaused(executor.planId())) {
+            // The owner hit the kill switch while this pass was under way.
+            outcome = DispatchOutcome.SKIPPED;
+            reason = "paused while this tick was deciding";
         } else {
             try {
                 launcher.getObject().launch(task, executor);
@@ -169,7 +188,7 @@ public class DispatchService {
         }
         return new DispatchDecision(0, tick, now, mode, task.id(), task.title(),
                 executor == null ? null : executor.id(), executor == null ? null : executor.planId(),
-                outcome, reason, choice.spendableBefore(), task.estimate().costPercent());
+                outcome, reason, choice.spendableBefore(), estimate.percent());
     }
 
     private static DispatchDecision idle(long tick, Instant now, DispatchMode mode, String reason) {

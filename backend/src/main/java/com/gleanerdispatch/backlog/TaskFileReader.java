@@ -177,7 +177,7 @@ public class TaskFileReader {
      * ({@code 2026-12-05}, meaning 00:00 UTC that day). SnakeYAML already turns unquoted dates
      * into {@link Date} objects; quoted ones arrive as text.
      */
-    private static Instant deadline(Object value) {
+    static Instant deadline(Object value) {
         if (value == null) {
             return null;
         }

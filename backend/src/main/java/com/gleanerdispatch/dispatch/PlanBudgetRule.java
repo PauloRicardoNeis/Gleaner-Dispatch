@@ -2,7 +2,6 @@ package com.gleanerdispatch.dispatch;
 
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
@@ -17,10 +16,10 @@ import com.gleanerdispatch.usage.UsageWindow;
  * no Spring in here.
  *
  * <p>A task's estimated cost is a share of the plan's longest window (the weekly one), so the
- * budget is the spendable amount of that window. Every shorter window (the 5-hour cap) is a
- * gate: it must have a trusted forecast, be outside its protected hours and have at least
- * {@code shortWindowMinSpendable} percent spendable. A window with unknown length counts as
- * short. If any window has no forecast, or one that is cold-start, stale or too old, the
+ * budget is the spendable amount of that window, and 0 inside the plan's protected last hours
+ * of that window. Every shorter window (the 5-hour cap) is a gate: it must have a trusted
+ * forecast and at least {@code shortWindowMinSpendable} percent spendable. Protected hours
+ * never apply to a shorter window. A window with unknown length counts as short. If any window has no forecast, or one that is cold-start, stale or too old, the
  * budget is 0. If no window has a known length there is no "longest": all are gates and the
  * budget is the smallest spendable amount among them.
  */
@@ -40,12 +39,7 @@ public final class PlanBudgetRule {
         if (windows.isEmpty()) {
             return new PlanBudget(planId, 0, "the plan has no usage windows", List.of());
         }
-        UsageWindow longest = windows.stream()
-                .filter(window -> window.lengthMinutes() != null)
-                .max(Comparator.comparingInt(UsageWindow::lengthMinutes)
-                        // On a tie the first id wins, so the choice is the same on every tick.
-                        .thenComparing(UsageWindow::id, Comparator.reverseOrder()))
-                .orElse(null);
+        UsageWindow longest = UsageWindow.longest(windows).orElse(null);
 
         List<WindowBudget> views = new ArrayList<>();
         String blockedBy = null;
@@ -54,7 +48,7 @@ public final class PlanBudgetRule {
         for (UsageWindow window : windows) {
             boolean isLongest = longest != null && window.id().equals(longest.id());
             Forecast forecast = latestForecast.apply(window.id()).orElse(null);
-            String problem = problem(forecast, oldestAllowed);
+            String problem = problem(forecast, oldestAllowed, isLongest);
             if (problem == null && !isLongest && forecast.spendablePercent() < shortWindowMinSpendable) {
                 problem = "only %s%% spendable, below the %s%% a shorter window must have".formatted(
                         Percent.text(forecast.spendablePercent()), Percent.text(shortWindowMinSpendable));
@@ -87,7 +81,7 @@ public final class PlanBudgetRule {
     }
 
     /** Why this forecast lets no work through, or null when it can be trusted. */
-    private static String problem(Forecast forecast, Instant oldestAllowed) {
+    private static String problem(Forecast forecast, Instant oldestAllowed, boolean isLongest) {
         if (forecast == null) {
             return "no forecast yet";
         }
@@ -100,7 +94,8 @@ public final class PlanBudgetRule {
         if (forecast.status() != ForecastStatus.OK) {
             return "the latest usage reading is stale";
         }
-        if (forecast.inProtectedHours()) {
+        // Protected hours are about the long window only ("not in the last 6 h of the week").
+        if (isLongest && forecast.inProtectedHours()) {
             return "inside the protected hours before its reset";
         }
         return null;
