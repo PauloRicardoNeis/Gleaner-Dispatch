@@ -24,6 +24,32 @@ gleaner:
     tick-interval: PT15M
     # Wait this long after startup before the first tick.
     initial-delay: PT10S
+  collectors:
+    # Usage is read automatically on every tick. Each provider has a list of sources, best first;
+    # see docs/collectors.md. A provider you are not signed in to on this computer is skipped quietly.
+    claude:
+      enabled: true
+      # GET <base-url>/api/oauth/usage (unofficial; the endpoint behind Claude Code's /usage screen).
+      base-url: https://api.anthropic.com
+      # Where Claude Code keeps its sign-in on Linux and Windows. "~" is your home folder.
+      credentials-file: ~/.claude/.credentials.json
+      # On macOS the sign-in is in the Keychain under this name. Leave empty to never ask the Keychain.
+      keychain-service: Claude Code-credentials
+      user-agent: gleaner-dispatch
+      timeout: PT20S
+    codex:
+      enabled: true
+      # "codex" searches your PATH; a full path also works.
+      binary: codex
+      # Arguments that start Codex's app-server on stdin/stdout.
+      app-server-args: app-server
+      # Codex's folder: its sign-in and its session logs (<home>/sessions).
+      home: ~/.codex
+      # Give up on one app-server call after this long.
+      timeout: PT20S
+      # Fallback: read the newest rate limits from the session logs, if they are fresh enough.
+      logs-enabled: true
+      logs-max-age: PT30M
 
 springdoc:
   swagger-ui:
