@@ -1,6 +1,13 @@
 # Your AI plans and the usage windows each one has. Edited by hand; the backend reads it on startup.
 # Window ids are "<plan id>.<kind>", e.g. claude-max.five_hour. Use them when posting samples.
 # Plan names are guesses from the spec; fix them to match your real subscriptions.
+#
+# caution: how careful the app is with a plan's leftover (placeholders from the spec; tune after a few weeks).
+#   percentile       which forecast percentile to trust: 10 = careful, 50 = the middle guess
+#   start-reserve    percent kept back for you at the start of a window ...
+#   floor            ... sliding down to this percent at the reset
+#   protected-hours  nothing is spent in the last N hours before a reset
+# Left out, a plan gets percentile 10, start-reserve 20, floor 10, protected-hours 0.
 gleaner:
   plans:
     - id: claude-max
@@ -8,6 +15,7 @@ gleaner:
       name: Claude Max 5x
       monthly-cost: 550
       currency: BRL
+      caution: { percentile: 10, start-reserve: 20, floor: 10, protected-hours: 6 }
       windows:
         - kind: five_hour
           length-minutes: 300
@@ -19,6 +27,7 @@ gleaner:
       name: ChatGPT Plus (Codex)
       monthly-cost: 100
       currency: BRL
+      caution: { percentile: 25, start-reserve: 10, floor: 3, protected-hours: 0 }
       windows:
         - kind: five_hour
           length-minutes: 300
@@ -30,6 +39,7 @@ gleaner:
       name: Google AI (plan to confirm)
       monthly-cost: 25
       currency: BRL
+      caution: { percentile: 50, start-reserve: 5, floor: 0, protected-hours: 0 }
       windows:
         - kind: daily
           length-minutes: 1440

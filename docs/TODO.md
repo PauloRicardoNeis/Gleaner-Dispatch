@@ -1,0 +1,94 @@
+# Gleaner Dispatch MVP to-do list
+
+The whole MVP, cut into slices small enough to review one at a time. Each slice is one commit
+(or one pull request) and builds on the one before it. The design behind every item is in the
+[MVP spec](https://claude.ai/artifact/JFd5XPJo5btWr2RVFZx86N).
+
+Legend: `[x]` done, `[~]` built but not yet proven against the real provider or tool, `[ ]` not started.
+
+## Slices
+
+### 1. Backend skeleton and usage tracking
+- [x] Spring Boot project (Java 21, Gradle, SQLite, Flyway), package layout from the spec
+- [x] Plans and windows loaded from `config/plans.yaml`
+- [x] Store and list usage samples, manual entry through the API
+- [x] 15-minute scheduler tick, event log, `/api/status`
+
+### 2. Forecast
+- [x] Per-plan caution settings in `plans.yaml` (percentile, start reserve, floor, protected hours)
+- [x] Burn-rate baseline per hour of the week, learned from past samples
+- [x] Leftover at reset as a range (p10, p50, p90), reserve that shrinks toward the reset, spendable percent
+- [x] Cold start rule: with too little history, nothing is spendable
+- [x] Forecast history table, and a score of each forecast against what really happened at the reset
+- [x] Forecast endpoints
+
+### 3. Usage collectors
+- [~] Source chain per provider: try the best source, fall back to the next, keep the last good reading
+- [~] Claude: OAuth usage endpoint with the Claude Code sign-in
+- [~] Codex: `codex app-server` rate limits, falling back to session log files
+- [~] One `source_failure` event when a source breaks, one when it recovers (no spam every tick)
+
+### 4. Backlog
+- [x] Task YAML files in `config/tasks/` (one-off tasks and evergreen templates)
+- [x] Routes and executors in `config/routes.yaml`
+- [x] Database mirror of tasks, routes, executors; task status lives in the database
+- [x] Three tiers (scheduled, backlog, evergreen), manual rank, deadline promotion, `needs_review`
+- [x] Task endpoints, including `POST /api/tasks` so other agents can file work
+
+### 5. Dry-run dispatcher and kill switch
+- [x] Spendable rule per plan: every window must have room, the tightest one wins
+- [x] Pick tasks in tier order, first executor in the route with room, one run per plan at a time
+- [x] Dry-run mode (the default): write "would run X on Y" to the event log, run nothing
+- [x] Pause everything, pause one plan (API)
+
+### 6. Runner and the Claude Code executor
+- [~] Executor interface and job hand-off between control plane and runner
+- [x] Claude Code headless run in a fresh git worktree and branch, never on main (tried once with the real CLI on Linux)
+- [~] Wall-clock timeout, transcript saved per run, `run` table
+- [~] Delivery: branch, commit, draft pull request, or a file in the outbox
+
+### 7. Real dispatch
+- [~] Dispatcher hands jobs to the runner when dry-run is switched off
+- [~] Usage before and after each run; stop a run at 1.5× its estimate
+- [~] Estimates refined from past runs of the same kind
+- [~] Forecast excludes usage the app itself caused
+- [~] Evergreen tasks: `every` interval, spawned follow-up tasks that wait for review
+
+### 8. Command line
+- [x] `status`, `tasks`, `add-task`, `pause`, `resume` against the local API
+
+### 9. Web dashboard (React + TypeScript + Vite)
+- [x] Project scaffold, TypeScript client generated from the backend's OpenAPI description
+- [x] Usage page with a usage-over-time graph per window
+- [x] Forecast page: leftover range and spendable amount per plan
+- [x] Backlog page: list, add, approve, reorder, cancel
+- [x] Runs and events page; pause buttons
+- [x] Served by the backend at `http://localhost:8080/` in the built app
+
+### 10. Breadth (spec milestone 5)
+- [ ] Codex local executor
+- [ ] Gemini usage collector (source still to verify)
+- [ ] Cloud agent executors (Claude Code on the web, Codex cloud)
+- [ ] Asset deliverables
+- [ ] Run as a background service on login
+
+## Known gaps and follow-ups
+
+- [ ] Claude fallback source (parsing the `/usage` screen) is not built; Claude has one source
+- [ ] Plans without a working collector get no overrun stop and no learned costs (manual readings are too sparse)
+- [ ] A draft pull request has never been opened for real (`gh pr create` was only checked against its help text)
+- [ ] The dashboard's API types were not regenerated after slice 7 (new optional run fields, `/api/estimates`)
+- [ ] Windows: `gleaner.cmd`, the `npm.cmd` build step and process-tree killing are untested
+- [ ] `main` branch does not exist yet, so CI has not run on GitHub
+
+## Things only Paulo can check
+
+These need the real sign-ins on Paulo's computer, so they cannot be proven in a cloud sandbox.
+
+- [ ] Claude OAuth usage endpoint returns readings with the local Claude Code sign-in
+- [ ] `codex app-server` rate limits call works with the installed Codex version
+- [ ] Claude Code headless flags and allowed-tools list behave as expected on a real repo
+- [ ] Plan names and windows in `config/plans.yaml` match the real subscriptions
+- [ ] Reading Claude usage every 2 minutes during a run does not hit a rate limit
+- [ ] A week of dry-run decisions looks sensible before switching `gleaner.dispatch.mode` to `live`
+- [ ] Caution numbers, after a week or two of real readings

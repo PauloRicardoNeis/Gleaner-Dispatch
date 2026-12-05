@@ -24,6 +24,157 @@ gleaner:
     tick-interval: PT15M
     # Wait this long after startup before the first tick.
     initial-delay: PT10S
+  collectors:
+    # Usage is read automatically on every tick. Each provider has a list of sources, best first;
+    # see docs/collectors.md. A provider you are not signed in to on this computer is skipped quietly.
+    claude:
+      enabled: true
+      # GET <base-url>/api/oauth/usage (unofficial; the endpoint behind Claude Code's /usage screen).
+      base-url: https://api.anthropic.com
+      # Where Claude Code keeps its sign-in on Linux and Windows. "~" is your home folder.
+      credentials-file: ~/.claude/.credentials.json
+      # On macOS the sign-in is in the Keychain under this name. Leave empty to never ask the Keychain.
+      keychain-service: Claude Code-credentials
+      user-agent: gleaner-dispatch
+      timeout: PT20S
+    codex:
+      enabled: true
+      # "codex" searches your PATH; a full path also works.
+      binary: codex
+      # Arguments that start Codex's app-server on stdin/stdout.
+      app-server-args: app-server
+      # Codex's folder: its sign-in and its session logs (<home>/sessions).
+      home: ~/.codex
+      # Give up on one app-server call after this long.
+      timeout: PT20S
+      # Fallback: read the newest rate limits from the session logs, if they are fresh enough.
+      logs-enabled: true
+      logs-max-age: PT30M
+  forecast:
+    # Time zone for the hour-of-week burn baseline (e.g. America/Sao_Paulo). Empty = this computer's zone.
+    zone: ""
+    # How far back the baseline looks.
+    history-days: 56
+    # Cold start: nothing is spendable until a window has this much history, in time covered and in sample pairs.
+    min-history: PT24H
+    min-pairs: 12
+    # Nothing is spendable when the latest reading is older than this many scheduler ticks.
+    stale-after-ticks: 2
+    # A drop in used percent of more than this many points between two readings counts as a reset.
+    reset-drop-percent: 5
+    # A reported reset time that moves by more than this counts as a new cycle.
+    reset-shift-tolerance: PT10M
+    # A forecast is only scored when a reading exists this close before its reset.
+    score-max-gap: PT1H
+  backlog:
+    # Tasks are YAML files in <config-dir>/tasks, routes and executors in <config-dir>/routes.yaml.
+    # See docs/tasks.md. The values below fill in what a task file leaves out.
+    # A scheduled task whose deadline is closer than this jumps to the front of the queue.
+    deadline-promotion: PT48H
+    default-rank: 100
+    # Estimated cost of one run, as a share of a weekly window, and its time limit.
+    default-cost-percent: 5
+    default-max-minutes: 30
+    # The route of a task that names none, by kind.
+    default-routes:
+      code: code-default
+      chat: chat-default
+  dispatch:
+    # dry-run: only write "would run X on Y" to the event log and the decision table, start nothing.
+    # live: start the chosen tasks on the runner, which launches real agents that spend real quota.
+    # Read "Switching to live mode" in docs/dispatch.md first.
+    mode: dry-run
+    # A plan's shorter windows (the 5-hour cap inside the weekly one) must each have at least this
+    # much spendable, in percent of that window, before the plan gets any work.
+    short-window-min-spendable: 10
+    # Rows of the dispatch_decision table older than this are deleted (ISO-8601, P14D = 14 days).
+    keep-decisions: P14D
+    # While a run is going, the usage of its plan is read this often (PT2M = every 2 minutes) ...
+    overrun-check-interval: PT2M
+    # ... and the run is stopped when the plan's longest window has risen by more than this many
+    # times the run's estimate since it started. Your own use of the plan in that time counts too.
+    overrun-factor: 1.5
+    # Measured costs of past runs change a task's estimate once this many runs exist. Your own
+    # guess (estimate.cost_percent) then counts as this many runs in the average.
+    estimate-min-runs: 3
+    # The most follow-up tasks one run of a template with output.spawn_tasks may file.
+    max-spawned-tasks: 5
+  runner:
+    # The runner launches CLI agents and holds the sign-ins. See docs/runner.md.
+    # How many runs may work at the same time; more wait as "queued". (One run per plan is a separate rule.)
+    max-concurrent-runs: 2
+    # Stopping a run: ask its processes to stop, wait this long, then kill what is still alive.
+    kill-grace: PT5S
+    # "git" and "gh" search your PATH; full paths also work. gh is only used to open draft pull requests.
+    git-binary: git
+    gh-binary: gh
+    # Give up on one git or gh command (a fetch, a push) after this long.
+    tool-timeout: PT5M
+    claude-code:
+      # "claude" searches your PATH; a full path also works.
+      binary: claude
+      # stream-json records every step in the transcript; json records only the final result.
+      output-format: stream-json
+      # The agent stops (and the run fails) after this many turns. 0 = no limit.
+      max-turns: 40
+      # Code tasks. acceptEdits: file edits inside the worktree need no approval. Everything else
+      # must be on the allowed-tools list, or it is refused (nobody is there to approve it).
+      permission-mode: acceptEdits
+      # Tools and shell commands that run without asking, in Claude Code's permission rule syntax.
+      # To let the agent run your tests, add for example "Bash(./gradlew test *)" or "Bash(npm test *)".
+      allowed-tools:
+        - Read
+        - Edit
+        - Write
+        - Glob
+        - Grep
+        - Bash(git status *)
+        - Bash(git diff *)
+        - Bash(git log *)
+        - Bash(git add *)
+        - Bash(git commit *)
+      # Chat tasks run in an empty folder and can change nothing. dontAsk: whatever is not allowed is refused.
+      chat-permission-mode: dontAsk
+      # The only built-in tools a chat task has at all (--tools), and the ones it may use without asking.
+      chat-tools: [Read, Glob, Grep, WebSearch, WebFetch]
+      chat-allowed-tools: [WebSearch, WebFetch]
+      # Added to the end of the command line as they are, one list item per argument.
+      # The flags that switch permission checks off are refused at startup.
+      extra-args: []
+      # The only environment variables the agent's process gets. Deliberately not on the list:
+      # ANTHROPIC_API_KEY (the run would be billed to the API instead of your subscription) and
+      # anything else the daemon happens to have, such as tokens for other services.
+      env-passthrough:
+        - PATH
+        - HOME
+        - USER
+        - LOGNAME
+        - SHELL
+        - LANG
+        - LC_ALL
+        - LC_CTYPE
+        - TZ
+        - TERM
+        - TMPDIR
+        # Where Claude Code keeps its settings and sign-in, when you moved them.
+        - CLAUDE_CONFIG_DIR
+        - XDG_CONFIG_HOME
+        - XDG_DATA_HOME
+        - XDG_STATE_HOME
+        - XDG_CACHE_HOME
+        # Needed only behind a company proxy.
+        - HTTPS_PROXY
+        - HTTP_PROXY
+        - NO_PROXY
+        - NODE_EXTRA_CA_CERTS
+        # Windows equivalents of HOME and TMPDIR.
+        - USERPROFILE
+        - APPDATA
+        - LOCALAPPDATA
+        - SYSTEMROOT
+        - PATHEXT
+        - TEMP
+        - TMP
 
 springdoc:
   swagger-ui:

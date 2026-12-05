@@ -49,7 +49,7 @@ public class PlanSync implements ApplicationRunner {
             log.warn("No plans found in {}. Add your plans there and restart.", plansFile.toAbsolutePath().normalize());
         }
         for (PlansProperties.PlanConfig p : config.plans()) {
-            plans.upsert(new Plan(p.id(), p.provider(), p.name(), p.monthlyCost(), p.currency()));
+            plans.upsert(new Plan(p.id(), p.provider(), p.name(), p.monthlyCost(), p.currency(), p.caution().toCaution()));
             for (PlansProperties.WindowConfig w : p.windows()) {
                 String unit = w.limitUnit() != null ? w.limitUnit() : "percent";
                 windows.upsert(new UsageWindow(UsageWindow.idFor(p.id(), w.kind()), p.id(), w.kind(), w.lengthMinutes(), unit));
