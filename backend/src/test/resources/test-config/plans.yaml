@@ -1,0 +1,11 @@
+gleaner:
+  plans:
+    - id: test-plan
+      provider: anthropic
+      name: Test plan
+      monthly-cost: 100
+      currency: BRL
+      windows:
+        - kind: five_hour
+          length-minutes: 300
+        - kind: seven_day
