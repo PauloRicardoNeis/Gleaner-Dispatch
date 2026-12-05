@@ -5,6 +5,7 @@ gleaner:
       name: Test plan
       monthly-cost: 100
       currency: BRL
+      caution: { percentile: 25, start-reserve: 10, floor: 4 }
       windows:
         - kind: five_hour
           length-minutes: 300

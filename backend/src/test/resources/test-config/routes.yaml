@@ -1,0 +1,19 @@
+# Test executors and routes. Both executors use the one plan in the test plans.yaml.
+executors:
+  - id: claude-code-local
+    plan: test-plan
+    type: claude_code
+    skills: [code, chat]
+  - id: codex-local
+    plan: test-plan
+    type: codex
+    location: local
+    skills: [code]
+    model: gpt-test
+
+routes:
+  - id: code-default
+    name: Code tasks
+    executors: [claude-code-local, codex-local]
+  - id: chat-default
+    executors: [claude-code-local]

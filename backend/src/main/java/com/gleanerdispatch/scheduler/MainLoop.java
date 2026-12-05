@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import com.gleanerdispatch.backlog.BacklogService;
 import com.gleanerdispatch.dispatch.DispatchService;
 import com.gleanerdispatch.forecast.ForecastService;
 import com.gleanerdispatch.runner.collectors.UsageCollector;
@@ -17,7 +18,8 @@ import com.gleanerdispatch.usage.UsageService;
 
 /**
  * One pass of the loop, every 15 minutes (set by {@code gleaner.scheduler.tick-interval}):
- * collect usage from every provider, refresh forecasts, then let the dispatcher decide.
+ * collect usage from every provider, refresh forecasts, re-read the task files, then let the
+ * dispatcher decide.
  * Steps run in order; one failing collector does not stop the others.
  */
 @Component
@@ -28,15 +30,17 @@ public class MainLoop {
     private final List<UsageCollector> collectors;
     private final UsageService usage;
     private final ForecastService forecast;
+    private final BacklogService backlog;
     private final DispatchService dispatch;
     private final EventRepository events;
     private final Clock clock;
 
     public MainLoop(List<UsageCollector> collectors, UsageService usage, ForecastService forecast,
-            DispatchService dispatch, EventRepository events, Clock clock) {
+            BacklogService backlog, DispatchService dispatch, EventRepository events, Clock clock) {
         this.collectors = collectors;
         this.usage = usage;
         this.forecast = forecast;
+        this.backlog = backlog;
         this.dispatch = dispatch;
         this.events = events;
         this.clock = clock;
@@ -60,6 +64,7 @@ public class MainLoop {
             }
         }
         forecast.refresh();
+        backlog.sync();
         dispatch.dispatch();
 
         String summary = "%d collector(s), %d sample(s) stored, %d failure(s)".formatted(collectors.size(), stored, failed);

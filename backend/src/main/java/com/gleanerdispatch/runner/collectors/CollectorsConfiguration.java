@@ -1,0 +1,62 @@
+package com.gleanerdispatch.runner.collectors;
+
+import java.nio.file.Path;
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+import com.gleanerdispatch.store.EventRepository;
+import com.gleanerdispatch.store.PlanRepository;
+import com.gleanerdispatch.store.UsageWindowRepository;
+
+/**
+ * Builds the collectors from the {@code gleaner.collectors} settings: one
+ * {@link ProviderCollector} per provider, each with its sources in priority order. This is
+ * the place to look to see which sources exist and in what order they are tried. A
+ * collector whose {@code enabled} setting is not {@code true} is not created at all.
+ */
+@Configuration
+@EnableConfigurationProperties(CollectorsProperties.class)
+public class CollectorsConfiguration {
+
+    /** Claude: the OAuth usage endpoint. (Parsing {@code claude /usage} would be the next fallback; not built.) */
+    @Bean
+    @ConditionalOnProperty(name = "gleaner.collectors.claude.enabled", havingValue = "true")
+    ProviderCollector claudeCollector(CollectorsProperties properties, PlanRepository plans,
+            UsageWindowRepository windows, EventRepository events, Clock clock) {
+        CollectorsProperties.Claude config = properties.claude();
+        ClaudeCredentials credentials = new ClaudeCredentials(expandHome(config.credentialsFile()),
+                ClaudeCredentials.defaultKeychainCommand(config.keychainService()));
+        List<UsageSource> sources = List.of(
+                new ClaudeOauthUsageSource(config.baseUrl(), credentials, config.userAgent(), config.timeout(), clock));
+        return new ProviderCollector("claude", "anthropic", sources, plans, windows, events, clock);
+    }
+
+    /** Codex: first the app-server, then the session log files. */
+    @Bean
+    @ConditionalOnProperty(name = "gleaner.collectors.codex.enabled", havingValue = "true")
+    ProviderCollector codexCollector(CollectorsProperties properties, PlanRepository plans,
+            UsageWindowRepository windows, EventRepository events, Clock clock) {
+        CollectorsProperties.Codex config = properties.codex();
+        Path home = expandHome(config.home());
+        List<UsageSource> sources = new ArrayList<>();
+        sources.add(new CodexAppServerSource(config.binary(), config.appServerArgs(), home, config.timeout()));
+        if (config.logsEnabled()) {
+            sources.add(new CodexSessionLogSource(home, config.logsMaxAge(), clock));
+        }
+        return new ProviderCollector("codex", "openai", sources, plans, windows, events, clock);
+    }
+
+    /** Turns {@code ~/x} into {@code /home/you/x}; Java does not do this by itself. */
+    static Path expandHome(String path) {
+        if (path.equals("~") || path.startsWith("~/") || path.startsWith("~\\")) {
+            return Path.of(System.getProperty("user.home"), path.substring(1));
+        }
+        return Path.of(path);
+    }
+}

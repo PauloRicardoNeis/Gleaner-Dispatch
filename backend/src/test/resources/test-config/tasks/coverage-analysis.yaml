@@ -1,0 +1,13 @@
+id: coverage-analysis
+title: Analyse test coverage in my-app
+tier: evergreen
+kind: chat
+every: 7d                # at most once a week, only from surplus
+prompt: |
+  Read the latest coverage report and list the 3 riskiest untested areas.
+  For each, output a task in the YAML task format.
+output:
+  spawn_tasks:           # each task it outputs is added to the backlog
+    tier: backlog
+    route: code-default
+    needs_review: true   # Paulo approves spawned tasks before they run

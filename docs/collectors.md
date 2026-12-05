@@ -1,0 +1,219 @@
+# Usage collectors
+
+On every scheduler tick (15 minutes by default) the backend reads how much of each usage window is
+spent, straight from the providers, and stores one sample per window. Manual entry through the API
+keeps working next to this.
+
+None of the sources below is an official public API. They are the same tricks open-source usage
+trackers use, and they can change without notice. That is why each provider has a list of sources
+and why a broken source is reported in the event log.
+
+**Nothing here has been run against a real sign-in yet.** It was built in a sandbox with no Claude
+or Codex account, from the public docs and from other trackers' source code, and tested against
+fake servers and fixture files. Work through [the checklist](#how-to-verify-on-your-computer) once.
+
+## How it works
+
+Code: `backend/src/main/java/com/gleanerdispatch/runner/collectors/`. Start reading at
+`CollectorsConfiguration`, which builds the two collectors and lists their sources in order.
+
+- A **collector** (`ProviderCollector`) belongs to one provider. It holds a list of **sources**
+  (`UsageSource`), best first.
+- On each tick it goes down the list and uses the first source that gives a reading. Each stored
+  sample says which kind of source it came from (`oauth_usage`, `cli`, `logs`).
+- A source that cannot work on this computer (no sign-in file, no `codex` program) is skipped
+  quietly: one info line in the log, no events.
+- A source that fails is retried on every tick, but only **one** `source_failure` event is written
+  when it breaks and **one** `source_recovered` event when it works again. The failure event says
+  when the last good reading was.
+- Readings are matched to the windows of every plan in `config/plans.yaml` with that provider.
+  A reading for a window kind the plan does not list is dropped.
+
+| Collector | Plans it feeds (`provider:`) | Sources, best first | Sample `source` |
+|---|---|---|---|
+| `claude` | `anthropic` | 1. `oauth-usage`: the usage endpoint, with the Claude Code sign-in | `oauth_usage` |
+| `codex` | `openai` | 1. `app-server`: ask the `codex` CLI | `cli` |
+| | | 2. `session-logs`: newest rate limits in Codex's log files | `logs` |
+
+`GET http://localhost:8080/api/collectors` shows each source's state (`UNKNOWN` before the first
+tick, `ABSENT`, `WORKING`, `BROKEN`), its last good reading time and its last error. This state is
+kept in memory, so after a restart a source that is still broken is reported once more.
+
+### Readings between ticks
+
+Around a run the app does not wait for the next tick. `PlanUsageReader` asks the collector of the
+run's plan for a reading right before the run starts, every 2 minutes while it is going
+(`gleaner.dispatch.overrun-check-interval`) and right after it ends. It calls the same collector,
+so the sources are tried in the same order, a broken source is reported the same way, and the
+readings are stored as ordinary samples. A collector reads every plan of its provider in one go;
+all of those readings are kept. A plan with no collector gets no extra readings: the run then
+carries the latest stored one, however old. See "Usage before and after" in
+[runner.md](runner.md).
+
+## Claude
+
+`GET https://api.anthropic.com/api/oauth/usage` with two headers:
+`Authorization: Bearer <access token>` and `anthropic-beta: oauth-2025-04-20`.
+
+The access token is the one Claude Code saved when you signed in:
+
+- Linux and Windows: the file `~/.claude/.credentials.json`, key `claudeAiOauth.accessToken`,
+  with `claudeAiOauth.expiresAt` (milliseconds since 1970).
+- macOS: the Keychain entry `Claude Code-credentials`, read by running
+  `security find-generic-password -s "Claude Code-credentials" -w`, which prints the same JSON.
+  macOS may ask once whether `security` may read that entry. The file is tried first if it exists.
+
+The token is read fresh on each tick and is never stored, logged, or put in an error message.
+
+The answer looks like this (some entries can be `null`):
+
+```json
+{
+  "five_hour":        { "utilization": 42.0, "resets_at": "2026-11-30T05:00:00+00:00" },
+  "seven_day":        { "utilization": 61.5, "resets_at": "2026-12-04T12:00:00+00:00" },
+  "seven_day_opus":   null,
+  "seven_day_sonnet": { "utilization": 7.0,  "resets_at": "2026-12-04T12:00:00+00:00" }
+}
+```
+
+Each key becomes the window `<plan id>.<key>`, for example `claude-max.five_hour`. To also track
+`seven_day_sonnet` or `seven_day_opus`, add a window of that kind to the plan in `plans.yaml`; no
+code change is needed. `extra_usage` (pay-as-you-go credits) is ignored.
+
+**Expired token.** Claude Code's token is short-lived (hours, not days) and Claude Code refreshes it whenever it
+runs. This app does not refresh it. When it has expired you get one `source_failure` event saying
+"Open Claude Code once so it refreshes the token"; after you do, the next tick writes
+`source_recovered`. If you rarely open Claude Code, expect gaps in the Claude readings.
+
+Not built: the fallback of running `claude` and reading its `/usage` screen.
+
+## Codex
+
+### 1. `codex app-server`
+
+The app starts `codex app-server` as a child process and talks to it over stdin and stdout, one
+JSON object per line (JSON-RPC without the `"jsonrpc"` field):
+
+```
+we send:   {"id":1,"method":"initialize","params":{"clientInfo":{"name":"gleaner-dispatch","title":"Gleaner Dispatch","version":"0.1.0"}}}
+it sends:  {"id":1,"result":{...}}
+we send:   {"method":"initialized","params":{}}
+we send:   {"id":2,"method":"account/rateLimits/read","params":{}}
+it sends:  {"id":2,"result":{"rateLimits":{"primary":{"usedPercent":25,"windowDurationMins":300,"resetsAt":1796014800},
+                                             "secondary":{"usedPercent":40,"windowDurationMins":10080,"resetsAt":1796385600}}}}
+```
+
+Then the process is stopped (also on timeout, 20 seconds by default). Codex uses its own sign-in
+from `~/.codex`; no token passes through this app.
+
+"primary" and "secondary" are only slots. A window is recognised by its length: 300 minutes is
+`five_hour`, 10080 is `seven_day`; any other length is matched against `length-minutes` of the
+plan's windows. `resetsAt` is in seconds since 1970.
+
+### 2. Session logs (fallback)
+
+While you use Codex it writes `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`. After each model
+answer there is a line of type `token_count` that carries `rate_limits` (same content, spelled
+`used_percent`, `window_minutes`, `resets_at`). The app takes the newest one from files changed in
+the last 30 minutes (`logs-max-age`). Older than that, it is not trusted and nothing is stored. A
+window whose reset time has already passed is left out. The sample's time is the time of the log
+line, and the same line is not stored twice.
+
+This source only knows what was true when Codex last ran, so it is a stopgap for when the
+app-server call breaks.
+
+## Settings
+
+In `backend/src/main/resources/application.yaml`, under `gleaner.collectors`. Each can also be set
+with an environment variable, e.g. `GLEANER_COLLECTORS_CODEX_BINARY=/opt/codex/bin/codex`.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `claude.enabled` | `true` | Switch the Claude collector off with `false` |
+| `claude.base-url` | `https://api.anthropic.com` | Where the usage endpoint lives |
+| `claude.credentials-file` | `~/.claude/.credentials.json` | Claude Code's sign-in file |
+| `claude.keychain-service` | `Claude Code-credentials` | macOS Keychain entry; empty = never ask the Keychain |
+| `claude.user-agent` | `gleaner-dispatch` | `User-Agent` header (see checklist step 3) |
+| `claude.timeout` | `PT20S` | Limit for the HTTP call |
+| `codex.enabled` | `true` | Switch the Codex collector off with `false` |
+| `codex.binary` | `codex` | Name to look up on the `PATH`, or a full path |
+| `codex.app-server-args` | `app-server` | Arguments after the binary (comma-separated) |
+| `codex.home` | `~/.codex` | Codex's folder; also passed to the process as `CODEX_HOME` |
+| `codex.timeout` | `PT20S` | Limit for one whole app-server call |
+| `codex.logs-enabled` | `true` | Use the session-log fallback |
+| `codex.logs-max-age` | `PT30M` | Ignore log readings older than this |
+
+In tests (`application-test.yaml`) both collectors are off.
+
+## How to verify on your computer
+
+1. **Look at the raw Claude answer.** On Linux (needs `jq`; this prints usage, not the token):
+
+   ```bash
+   curl -s https://api.anthropic.com/api/oauth/usage \
+     -H "Authorization: Bearer $(jq -r .claudeAiOauth.accessToken ~/.claude/.credentials.json)" \
+     -H "anthropic-beta: oauth-2025-04-20"
+   ```
+
+   On macOS replace the `$(...)` part with
+   `$(security find-generic-password -s "Claude Code-credentials" -w | jq -r .claudeAiOauth.accessToken)`.
+   Expect JSON with `five_hour` and `seven_day`, and `utilization` close to what `/usage` shows in
+   Claude Code. If you get HTTP 401, open Claude Code once and try again.
+2. **Look at the raw Codex answer.** Paste this in a terminal; expect two lines back, the second
+   with `rateLimits`:
+
+   ```bash
+   printf '%s\n' \
+     '{"id":1,"method":"initialize","params":{"clientInfo":{"name":"gleaner-dispatch","title":"Gleaner Dispatch","version":"0.1.0"}}}' \
+     '{"method":"initialized","params":{}}' \
+     '{"id":2,"method":"account/rateLimits/read","params":{}}' \
+     | (cat; sleep 5) | codex app-server
+   ```
+
+   Compare `usedPercent` with `/status` inside Codex.
+3. **Start the backend** (`cd backend && ./gradlew bootRun`), wait about 15 seconds for the first
+   tick, then open `http://localhost:8080/api/collectors`. Every source you are signed in to
+   should say `WORKING`. If the Claude source says `BROKEN` with `HTTP 429`, set
+   `gleaner.collectors.claude.user-agent` to `claude-code/<your Claude Code version>` (some
+   trackers send that) and restart.
+4. **Check the stored numbers.** `http://localhost:8080/api/status` should show a `latest` reading
+   per window with `source` `OAUTH_USAGE` (Claude) or `CLI` (Codex), and percentages that match
+   the providers' own screens.
+5. **Check the failure path.** Stop the backend, set `GLEANER_COLLECTORS_CODEX_BINARY` to a script
+   that just exits (for example `/bin/false`), use Codex for a minute so a fresh log exists, and
+   start again. After the first tick `http://localhost:8080/api/events` should show one
+   `source_failure` for `codex/app-server`, and the Codex samples should have source `LOGS`. Leave
+   it for a second tick: there must be no second `source_failure`.
+6. **Check the expired-token message.** Leave Claude Code closed for a day with the backend
+   running. The event log should show one `source_failure` asking you to open Claude Code, and
+   one `source_recovered` after you do.
+
+If a step fails, the error text in `/api/collectors` and the fixture files in
+`backend/src/test/resources/collectors/` (what the code expects each answer to look like) are the
+places to compare against.
+
+## What was checked and what is a guess
+
+Checked against public sources (docs and other trackers' code), not against a live account:
+
+- Claude endpoint, both headers, the credentials file keys, `expiresAt` in milliseconds, the
+  Keychain entry name, and the response keys: burnrate's `providers/claude.rs`
+  (<https://docs.rs/crate/burnrate/0.1.8/source/src/providers/claude.rs>).
+- Codex app-server start-up, line-per-message framing, no `"jsonrpc"` field, `initialize` then
+  `initialized`: OpenAI's app-server docs (<https://developers.openai.com/codex/app-server>).
+  `account/rateLimits/read` and its `usedPercent` / `windowDurationMins` / `resetsAt` (seconds):
+  the app-server README in the Codex repo, and CodexBar and burnrate, which make the same call.
+- Session log `token_count` lines with `rate_limits`: a write-up of the log format
+  (<https://lin-guanguo.github.io/llm-memory-research/agent-cli/codex-session-file-schema/>) and
+  abtop's Codex collector.
+
+Guesses and open points:
+
+- Whether the Claude endpoint needs a `claude-code/...` User-Agent. burnrate sends one; this app
+  sends `gleaner-dispatch` by default. See checklist step 3.
+- burnrate also checks that the token has the `user:profile` scope. This app does not check; a
+  token without it would show up as an HTTP error from the endpoint.
+- `resets_in_seconds` in older Codex logs is supported from memory of older formats; no current
+  source confirms it.
+- On Windows, `codex` installed through npm is a `.cmd` file; the code looks for `codex.exe` and
+  `codex.cmd` on the `PATH`, but this has not been run on Windows.
