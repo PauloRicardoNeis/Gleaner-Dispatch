@@ -225,6 +225,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{id}/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["one_1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/status": {
         parameters: {
             query?: never;
@@ -264,7 +280,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["one_1"];
+        get: operations["one_2"];
         put?: never;
         post?: never;
         delete?: never;
@@ -345,6 +361,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/estimates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["all"];
         put?: never;
         post?: never;
         delete?: never;
@@ -542,6 +574,11 @@ export interface components {
             /** Format: int32 */
             exitCode?: number;
             prompt?: string;
+            /** Format: double */
+            estimatePercent?: number;
+            /** Format: double */
+            actualCostPercent?: number;
+            costWindowId?: string;
         };
         WindowUsage: {
             windowId?: string;
@@ -662,6 +699,20 @@ export interface components {
             /** Format: int32 */
             lengthMinutes?: number;
             limitUnit?: string;
+        };
+        TaskEstimate: {
+            taskId?: string;
+            /** Format: double */
+            percent?: number;
+            /** Format: double */
+            manualPercent?: number;
+            learned?: boolean;
+            /** Format: int32 */
+            runsCounted?: number;
+            /** Format: double */
+            averageActualPercent?: number;
+            basis?: string;
+            source?: string;
         };
         Caution: {
             /** Format: double */
@@ -1113,6 +1164,28 @@ export interface operations {
             };
         };
     };
+    one_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["TaskEstimate"];
+                };
+            };
+        };
+    };
     status: {
         parameters: {
             query?: never;
@@ -1155,7 +1228,7 @@ export interface operations {
             };
         };
     };
-    one_1: {
+    one_2: {
         parameters: {
             query?: never;
             header?: never;
@@ -1275,6 +1348,26 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["Event"][];
+                };
+            };
+        };
+    };
+    all: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["TaskEstimate"][];
                 };
             };
         };

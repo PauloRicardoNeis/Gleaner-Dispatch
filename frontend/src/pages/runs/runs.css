@@ -1,0 +1,127 @@
+/* Runs: the run table, the live status and the output. */
+
+.r-table {
+  min-width: 700px;
+}
+.r-c-n {
+  width: 56px;
+  flex: none;
+  color: var(--g-muted);
+  font-size: 12px;
+}
+.r-c-t {
+  flex: 1 1 200px;
+  min-width: 0;
+  font-weight: 600;
+}
+.r-c-p {
+  width: 130px;
+  flex: none;
+  color: var(--g-muted);
+}
+.r-c-s {
+  width: 110px;
+  flex: none;
+}
+.r-c-d {
+  width: 64px;
+  flex: none;
+}
+.r-c-c {
+  width: 64px;
+  flex: none;
+  text-align: right;
+  font-weight: 700;
+}
+.r-c-r {
+  width: 180px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--g-muted);
+}
+.r-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.r-live {
+  width: 70px;
+  height: 6px;
+  border-radius: 1px;
+  background: repeating-linear-gradient(135deg, var(--g-acc) 0 7px, rgba(var(--g-acc-rgb), 0.3) 7px 14px);
+  animation: g-stripes 1.4s linear infinite;
+}
+.r-output > div {
+  white-space: pre-wrap;
+}
+.r-out-label {
+  color: var(--g-dim);
+}
+.r-output [data-kind="assistant"] {
+  color: var(--g-text);
+}
+.r-output [data-kind="error"] {
+  color: var(--g-rust);
+}
+.r-steps .g-kv > span:first-child {
+  width: 64px;
+}
+.r-time {
+  font-weight: 700;
+}
+.r-compact {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.r-compact .g-code {
+  margin: 6px 0 4px;
+}
+
+/* The full run: the transcript. Agent turns stand out; runner steps and tool output are quieter. */
+.r-transcript {
+  padding: 16px 20px 32px;
+}
+.r-transcript ol {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+}
+.r-transcript li {
+  display: flex;
+  gap: 14px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--g-line);
+  font-size: 13px;
+}
+.r-tr-label {
+  width: 96px;
+  flex: none;
+  font-size: 11px;
+  color: var(--g-dim);
+  padding-top: 2px;
+}
+.r-tr-text {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--g-muted);
+}
+.r-transcript li[data-kind="assistant"] .r-tr-text,
+.r-transcript li[data-kind="result"] .r-tr-text {
+  color: var(--g-text);
+}
+.r-transcript li[data-kind="assistant"] .r-tr-label {
+  color: var(--g-acc);
+}
+.r-transcript li[data-kind="tool"] .r-tr-text,
+.r-transcript li[data-kind="tool_result"] .r-tr-text,
+.r-transcript li[data-kind="runner"] .r-tr-text {
+  font-family: var(--g-mono);
+  font-size: 12px;
+}
+.r-transcript li[data-kind="error"] .r-tr-text {
+  color: var(--g-rust);
+}

@@ -1,27 +1,29 @@
-// The list of pages: which URL shows which page inside the app shell.
-// To add a page: create it under pages/, add a <Route> here, a link in components/AppShell.tsx,
+// The list of pages: which URL shows which page inside the app frame.
+// To add a page: create it under pages/, add a <Route> here, a link in components/frame/TopBar.tsx,
 // and its address in the backend's api/SpaForwardController.java.
 import { Navigate, Route, Routes } from "react-router";
-import { AppShell } from "./components/AppShell";
+import { AppFrame } from "./components/frame/AppFrame";
 import { BacklogPage } from "./pages/BacklogPage";
-import { ForecastPage } from "./pages/ForecastPage";
+import { PlansPage } from "./pages/PlansPage";
 import { RunDetailPage } from "./pages/RunDetailPage";
 import { RunsPage } from "./pages/RunsPage";
 import { SettingsPage } from "./pages/SettingsPage";
-import { UsagePage } from "./pages/UsagePage";
+import { TodayPage } from "./pages/TodayPage";
 
 export function App() {
   return (
     <Routes>
-      <Route element={<AppShell />}>
-        <Route index element={<Navigate to="/usage" replace />} />
-        <Route path="usage" element={<UsagePage />} />
-        <Route path="forecast" element={<ForecastPage />} />
+      <Route element={<AppFrame />}>
+        <Route index element={<TodayPage />} />
+        <Route path="plans" element={<PlansPage />} />
         <Route path="backlog" element={<BacklogPage />} />
         <Route path="runs" element={<RunsPage />} />
         <Route path="runs/:id" element={<RunDetailPage />} />
         <Route path="settings" element={<SettingsPage />} />
-        <Route path="*" element={<Navigate to="/usage" replace />} />
+        {/* The old addresses still work. */}
+        <Route path="usage" element={<Navigate to="/plans" replace />} />
+        <Route path="forecast" element={<Navigate to="/plans" replace />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
   );

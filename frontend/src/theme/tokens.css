@@ -1,0 +1,194 @@
+/*
+ * The visual system of the design spec as CSS variables, plus the page basics (fonts, scrollbars,
+ * motion). Mantine gets the same values from theme.ts. Components use these variables only, never
+ * raw colours, so a second accent (wheat) or a light theme can be added here later.
+ */
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource/ibm-plex-sans/700.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+@import "@fontsource/ibm-plex-mono/700.css";
+
+:root {
+  color-scheme: dark;
+
+  /* Surfaces: graphite with no blue */
+  --g-page: #101211;
+  --g-surf-a: #1b1e1c; /* raised */
+  --g-surf-b: #151716; /* sunken */
+  --g-line: #2c312e;
+  --g-thumb: #3a403c;
+
+  /* Text */
+  --g-text: #eceFea;
+  --g-muted: #a2a9a2;
+  --g-dim: #555c56;
+
+  /* The one accent (sage) and rust, which only means "needs you" */
+  --g-acc: #a8c09a;
+  --g-acc-rgb: 168, 192, 154;
+  --g-on-acc: #16210f;
+  --g-rust: #e0764a;
+  --g-rust-rgb: 224, 118, 74;
+  --g-ov-rgb: 255, 255, 255;
+
+  /* Type and shape */
+  --g-font: "IBM Plex Sans", system-ui, sans-serif;
+  --g-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --g-r-panel: 4px;
+  --g-r-pill: 3px;
+  --g-shadow: 0 30px 60px -30px rgba(0, 0, 0, 0.9);
+  --g-hi: rgba(255, 255, 255, 0.05);
+
+  /* Section labels: small, uppercase, letter-spaced */
+  --g-ls: 0.08em;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--g-page);
+  color: var(--g-text);
+  font-family: var(--g-font);
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--g-thumb) transparent;
+}
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--g-thumb);
+  border-radius: 2px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--g-acc);
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+a:hover {
+  color: var(--g-text);
+}
+
+.mono {
+  font-family: var(--g-mono);
+}
+.muted {
+  color: var(--g-muted);
+}
+.rust {
+  color: var(--g-rust);
+}
+.acc {
+  color: var(--g-acc);
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Motion: slow and growth-like. All of it is off when the system asks for reduced motion. */
+@keyframes g-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes g-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes g-grow {
+  from {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+@keyframes g-breathe {
+  0%,
+  100% {
+    text-shadow: 0 0 20px rgba(var(--g-acc-rgb), 0.22);
+  }
+  50% {
+    text-shadow: 0 0 36px rgba(var(--g-acc-rgb), 0.6);
+  }
+}
+@keyframes g-now {
+  0%,
+  100% {
+    opacity: 0.6;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes g-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(var(--g-ov-rgb), 0.5);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 7px rgba(var(--g-ov-rgb), 0);
+  }
+}
+@keyframes g-sweep {
+  0% {
+    transform: translateX(-140%);
+  }
+  55%,
+  100% {
+    transform: translateX(640%);
+  }
+}
+@keyframes g-stripes {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 28px 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

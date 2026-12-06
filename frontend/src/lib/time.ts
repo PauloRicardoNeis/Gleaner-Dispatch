@@ -57,12 +57,13 @@ export function formatDateTime(isoOrMs: string | number): string {
     month: "short",
     hour: "2-digit",
     minute: "2-digit",
+    hourCycle: "h23",
   });
 }
 
 /** "09:15" in the browser's time zone. */
 export function formatClock(isoOrMs: string | number): string {
-  return new Date(isoOrMs).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  return new Date(isoOrMs).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 }
 
 /** "30 Nov" in the browser's time zone. */
@@ -101,3 +102,20 @@ export function axisTicks(fromMs: number, toMs: number, stepHours: number): numb
 }
 
 export { DAY_MS, HOUR_MS, MINUTE_MS };
+
+/** 5_340_000 → "1:29" (hours and minutes), for elapsed times of runs. */
+export function formatHoursMinutes(durationMs: number): string {
+  const totalMinutes = Math.floor(Math.max(0, durationMs) / MINUTE_MS);
+  return `${Math.floor(totalMinutes / 60)}:${String(totalMinutes % 60).padStart(2, "0")}`;
+}
+
+/** "Thu 12:57" in the browser's time zone. */
+export function formatDayClock(isoOrMs: string | number): string {
+  const date = new Date(isoOrMs);
+  return `${date.toLocaleDateString(undefined, { weekday: "short" })} ${formatClock(isoOrMs)}`;
+}
+
+/** True when both instants fall on the same local day. */
+export function sameDay(aMs: number, bMs: number): boolean {
+  return new Date(aMs).toDateString() === new Date(bMs).toDateString();
+}

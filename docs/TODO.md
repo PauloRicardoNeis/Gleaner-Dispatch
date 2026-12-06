@@ -64,6 +64,11 @@ Legend: `[x]` done, `[~]` built but not yet proven against the real provider or 
 - [x] Backlog page: list, add, approve, reorder, cancel
 - [x] Runs and events page; pause buttons
 - [x] Served by the backend at `http://localhost:8080/` in the built app
+- [x] Redesign from the UI design spec: Mantine themed to the look; Today as home; Plans (Usage and
+      Forecast merged, usage and forecast chart); Backlog as the hybrid table (group by plan or
+      status, plan capacity headers, ready vs waiting) with the task form in the inspector; Runs with
+      live output; full run page; Settings; ⌘K command search; keyboard shortcuts; phone layouts;
+      demo mode (`npm run dev:demo`)
 
 ### 10. Breadth (spec milestone 5)
 - [ ] Codex local executor
@@ -77,7 +82,10 @@ Legend: `[x]` done, `[~]` built but not yet proven against the real provider or 
 - [ ] Claude fallback source (parsing the `/usage` screen) is not built; Claude has one source
 - [ ] Plans without a working collector get no overrun stop and no learned costs (manual readings are too sparse)
 - [ ] A draft pull request has never been opened for real (`gh pr create` was only checked against its help text)
-- [ ] The dashboard's API types were not regenerated after slice 7 (new optional run fields, `/api/estimates`)
+- [x] The dashboard's API types were not regenerated after slice 7 (new optional run fields, `/api/estimates`)
+- [ ] Editing a task in the dashboard only changes its rank: the backend has no endpoint to change other fields (`PATCH /api/tasks/{id}` takes only `rank`)
+- [ ] Dashboard: "why now" of a run is matched to the decision log by time; a run id on the decision would be exact
+- [ ] Dashboard: Storybook entries and visual regression tests (step 10 of the UI implementation plan)
 - [ ] Windows: `gleaner.cmd`, the `npm.cmd` build step and process-tree killing are untested
 - [ ] `main` branch does not exist yet, so CI has not run on GitHub
 
