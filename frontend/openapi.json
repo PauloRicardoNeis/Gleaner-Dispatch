@@ -551,6 +551,36 @@
         }
       }
     },
+    "/api/tasks/{id}/estimate": {
+      "get": {
+        "tags": [
+          "estimate-controller"
+        ],
+        "operationId": "one_1",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskEstimate"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/status": {
       "get": {
         "tags": [
@@ -611,7 +641,7 @@
         "tags": [
           "run-controller"
         ],
-        "operationId": "one_1",
+        "operationId": "one_2",
         "parameters": [
           {
             "name": "id",
@@ -753,6 +783,29 @@
                   "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/Event"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/estimates": {
+      "get": {
+        "tags": [
+          "estimate-controller"
+        ],
+        "operationId": "all",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TaskEstimate"
                   }
                 }
               }
@@ -1262,6 +1315,17 @@
           },
           "prompt": {
             "type": "string"
+          },
+          "estimatePercent": {
+            "type": "number",
+            "format": "double"
+          },
+          "actualCostPercent": {
+            "type": "number",
+            "format": "double"
+          },
+          "costWindowId": {
+            "type": "string"
           }
         }
       },
@@ -1572,6 +1636,39 @@
             "format": "int32"
           },
           "limitUnit": {
+            "type": "string"
+          }
+        }
+      },
+      "TaskEstimate": {
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string"
+          },
+          "percent": {
+            "type": "number",
+            "format": "double"
+          },
+          "manualPercent": {
+            "type": "number",
+            "format": "double"
+          },
+          "learned": {
+            "type": "boolean"
+          },
+          "runsCounted": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "averageActualPercent": {
+            "type": "number",
+            "format": "double"
+          },
+          "basis": {
+            "type": "string"
+          },
+          "source": {
             "type": "string"
           }
         }
