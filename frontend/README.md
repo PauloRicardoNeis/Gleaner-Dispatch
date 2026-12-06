@@ -1,9 +1,24 @@
 # Gleaner Dispatch web dashboard
 
-The browser side of Gleaner Dispatch: React + TypeScript, built with Vite. It only talks to the
-backend's JSON API. It has five pages: **Usage**, **Forecast**, **Backlog**, **Runs** (what the
-dispatcher decided, the runs with their transcripts) and **Settings**. The top bar of every page
-has the pause switch: it shows the dispatch mode and stops or resumes all dispatching.
+The browser side of Gleaner Dispatch: React + TypeScript, built with Vite and Mantine. It only
+talks to the backend's JSON API. It has five pages, built from the UI design spec
+(https://claude.ai/artifact/H5JodJdHUQof1E35Dk9hav) and its boards:
+
+| Page | Address | What it answers |
+| --- | --- | --- |
+| **Today** (home) | `/` | What can I spend, and does anything need me? |
+| **Plans** | `/plans` | Why is this much ripe? (usage and forecast per plan) |
+| **Backlog** | `/backlog` | What is queued, in what order, and where will it run? |
+| **Runs** | `/runs`, `/runs/:id` | What did the dispatcher do, and what did it cost? |
+| **Settings** | `/settings` | What the app loaded from the config files (read only) |
+
+The top bar of every page has the command search (⌘K or Ctrl+K), the dry-run indicator and
+Pause all. Every page also works on a phone: the panes stack, filters become chips, details open
+under the selected row.
+
+Keys: ⌘K search, G then T/P/B/R/S go to a page, R record a reading, P pause or resume. On the
+working pages J/K move, and the status bar lists the page's own keys (A approve, E edit, N new task,
+G group, S stop a run, / filter).
 
 There are two ways to run it:
 
@@ -30,6 +45,16 @@ npm run dev
 Open http://localhost:5173. The dev server forwards `/api` and `/v3` to the backend on
 http://localhost:8080, so there is nothing to configure. If the backend runs on another port:
 `GLEANER_BACKEND=http://localhost:8091 npm run dev`.
+
+## Demo mode: no backend needed
+
+```bash
+npm run dev:demo
+```
+
+Serves made-up plans, tasks and runs (the scenario of the design boards) from
+`mock/demoApi.ts` inside the Vite dev server, so the dashboard can be seen without the Java
+backend or any real quota. Buttons work against that in-memory data. Never part of the built app.
 
 ## Single-jar mode: the backend serves the dashboard
 
@@ -96,14 +121,16 @@ frontend/
 ├─ openapi.json            snapshot of the backend's API description
 ├─ scripts/generate-api.mjs
 └─ src/
-   ├─ main.tsx             entry point: React, router, data cache (reloads every 60 s)
+   ├─ main.tsx             entry point: Mantine, React, router, data cache (reloads every 60 s)
    ├─ App.tsx              which URL shows which page
-   ├─ styles.css           the one stylesheet; light and dark follow the operating system
-   ├─ api/                 generated types, the client, one data hook per endpoint
-   ├─ pages/               one file per page
-   ├─ components/          the parts of the pages: cards, meters, charts, forms, task rows
-   └─ lib/                 pure helpers (time, labels, forecast, tasks, dispatch, runs,
-                           transcript) and their tests
+   ├─ theme/               the visual system: Mantine theme, CSS variables, shared component styles
+   ├─ api/                 generated types, the client, one data hook per endpoint, and
+   │                       useModel.ts, which every page uses for plans, tasks and runs
+   ├─ components/frame/    top bar, command search, record-a-reading form, global keys
+   ├─ components/ui/       page bar, panes, status bar, filters, inspector, dot, meter, stat tile
+   ├─ pages/               one file per page, its parts and CSS in a folder of the same name
+   └─ lib/                 pure helpers and their tests; model.ts turns the API's data into
+                           what the pages show (ripe quota per plan, each task's lane and plan)
 ```
 
 For a new endpoint: regenerate the API types, add a hook to `src/api/queries.ts` (or
@@ -112,5 +139,5 @@ For a new endpoint: regenerate the API types, add a hook to `src/api/queries.ts`
 ## Refresh rates
 
 Everything reloads every 60 seconds. While a run is queued or running, the run list, that run's
-page and its open transcript reload every 5 seconds instead. The transcript is only loaded after
-"Show transcript" is clicked, and only its last 500 lines are drawn.
+page and its transcript reload every 5 seconds instead. The full run page draws only the last 500
+lines of the transcript.

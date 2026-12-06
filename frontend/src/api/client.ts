@@ -28,6 +28,8 @@ export type WindowBudget = components["schemas"]["WindowBudget"];
 export type DispatchDecision = components["schemas"]["DispatchDecision"];
 export type Run = components["schemas"]["Run"];
 export type WindowUsage = components["schemas"]["WindowUsage"];
+export type TaskEstimate = components["schemas"]["TaskEstimate"];
+export type UsageWindow = components["schemas"]["UsageWindow"];
 
 /** A request that reached the backend (or the dev proxy) and came back with an error status. */
 export class ApiError extends Error {

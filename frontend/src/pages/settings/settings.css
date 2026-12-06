@@ -1,0 +1,115 @@
+/* Settings: read-only tables of collectors, plans and files. */
+
+.s-link {
+  text-decoration: none;
+}
+.s-why {
+  margin: 16px 14px;
+  padding: 12px;
+  border: 1px solid var(--g-line);
+  border-radius: var(--g-r-panel);
+  font-size: 13px;
+  color: var(--g-muted);
+}
+.s-why b {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--g-text);
+  font-weight: 600;
+}
+.s-main section {
+  border-bottom: 1px solid var(--g-line);
+  scroll-margin-top: 8px;
+}
+.s-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+  padding: 16px 20px 12px;
+}
+.s-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.s-head .muted {
+  font-size: 13px;
+}
+.s-head-right {
+  margin-left: auto;
+  font-size: 13px;
+}
+.s-file {
+  padding: 2px 8px;
+  border: 1px solid var(--g-line);
+  border-radius: var(--g-r-pill);
+  font-size: 12px;
+}
+.s-scroll {
+  overflow-x: auto;
+}
+.s-c-src {
+  width: 220px;
+  flex: none;
+}
+.s-c-state {
+  width: 160px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.s-c-state[data-broken] {
+  color: var(--g-rust);
+}
+.s-c-good {
+  width: 160px;
+  flex: none;
+}
+.s-c-problem {
+  flex: 1;
+  min-width: 0;
+}
+.s-c-plan {
+  width: 150px;
+  flex: none;
+}
+.s-c-prov {
+  width: 100px;
+  flex: none;
+}
+.s-c-cost {
+  width: 120px;
+  flex: none;
+}
+.s-c-win {
+  flex: 1;
+  min-width: 120px;
+}
+.s-c-num {
+  width: 110px;
+  flex: none;
+}
+.s-c-file {
+  width: 300px;
+  flex: none;
+}
+.s-c-holds {
+  flex: 1;
+  min-width: 0;
+}
+.s-c-when {
+  width: 130px;
+  flex: none;
+}
+.s-c-copy {
+  width: 100px;
+  flex: none;
+  text-align: right;
+}
+.s-plans,
+.s-files,
+.s-collectors {
+  min-width: 760px;
+}

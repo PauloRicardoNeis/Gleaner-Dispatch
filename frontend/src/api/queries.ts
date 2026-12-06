@@ -147,3 +147,20 @@ export function useCreateTask() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["tasks"] }),
   });
 }
+
+/** GET /api/estimates: the cost estimate of every open task, learned from past runs where possible. */
+export function useEstimates() {
+  return useQuery({
+    queryKey: ["estimates"],
+    queryFn: async () => unwrap(await api.GET("/api/estimates")),
+  });
+}
+
+/** GET /api/usage/windows: every usage window with its length. */
+export function useWindows() {
+  return useQuery({
+    queryKey: ["windows"],
+    queryFn: async () => unwrap(await api.GET("/api/usage/windows")),
+    staleTime: 5 * 60 * 1000,
+  });
+}
