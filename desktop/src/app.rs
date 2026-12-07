@@ -15,22 +15,25 @@ use tauri::{
     AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent, Wry,
 };
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
-use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_window_state::StateFlags;
 
 use crate::api::Api;
 use crate::args::Args;
+use crate::follower::Follower;
 use crate::home::{self, Home, HomeEnv};
 use crate::navigation::{self, Decision, ShellAction};
+use crate::settings::Settings;
 use crate::supervisor::{Config, Phase, Supervisor};
 use crate::tray::{self, Tray};
-use crate::{desktop_log, logfile, port, resources, settings, status_page};
+use crate::{desktop_log, logfile, notify, port, resources, settings, status_page};
 
 const WINDOW: &str = "main";
 const API_TIMEOUT: Duration = Duration::from_secs(10);
 /// How often the tray asks the backend whether dispatch is paused.
 const PAUSE_POLL: Duration = Duration::from_secs(10);
+/// How often the backend's event log is read for notifications.
+const EVENT_POLL: Duration = Duration::from_secs(15);
 /// How long Quit waits for the backend to shut down by itself before forcing it.
 const STOP_GRACE: Duration = Duration::from_secs(25);
 
@@ -42,6 +45,10 @@ struct Shell {
     tray: OnceLock<Tray<Wry>>,
     /// Whether dispatch is paused, as last read; None when unknown.
     paused: Mutex<Option<bool>>,
+    /// desktop-settings.json as last read or saved.
+    settings: Mutex<Settings>,
+    /// The app's identifier, which names it to the system's notifications.
+    identifier: String,
     quitting: AtomicBool,
     /// Makes each load of the start-up page a new address, so it is really reloaded.
     page_loads: AtomicU64,
@@ -98,7 +105,6 @@ pub fn run() {
         )
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_notification::init())
         .register_uri_scheme_protocol(navigation::SCHEME, |context, request| {
             start_up_page(context.app_handle(), request.uri().path())
         })
@@ -156,12 +162,15 @@ fn setup(app: &AppHandle, args: Args) {
         home.root.display()
     );
 
+    let settings = settings::load_settings(&home.root);
     app.manage(Shell {
         home: home.clone(),
         version,
         supervisor: OnceLock::new(),
         tray: OnceLock::new(),
         paused: Mutex::new(None),
+        settings: Mutex::new(settings.clone()),
+        identifier: app.config().identifier.clone(),
         quitting: AtomicBool::new(false),
         page_loads: AtomicU64::new(0),
     });
@@ -196,10 +205,9 @@ fn setup(app: &AppHandle, args: Args) {
         },
     );
 
-    let settings = settings::load_settings(&home.root);
     let preferred = port::preferred(std::env::var("GLEANER_PORT").ok().as_deref(), settings.port);
 
-    match Tray::build(app, on_tray_menu, open_window) {
+    match Tray::build(app, &settings, on_tray_menu, open_window) {
         Ok(tray) => {
             let _ = app.state::<Shell>().tray.set(tray);
         }
@@ -221,6 +229,7 @@ fn setup(app: &AppHandle, args: Args) {
     let _ = app.state::<Shell>().supervisor.set(supervisor);
     app.state::<Shell>().refresh_tray();
     start_pause_poll(app.clone());
+    start_event_follow(app.clone());
 }
 
 /// After every change of the backend's phase: show the right page, update the tray.
@@ -361,7 +370,78 @@ fn on_tray_menu(app: &AppHandle, id: &str) {
         tray::ids::LOGS => open_folder(app, &shell.folders().1),
         tray::ids::CONFIG => open_folder(app, &shell.folders().0),
         tray::ids::QUIT => request_quit(app.clone()),
-        _ => {}
+        other => {
+            if let Some(kind) = tray::ids::notify_kind(other) {
+                toggle_notifications(app, kind);
+            }
+        }
+    }
+}
+
+/// Switches one kind of notification on or off, and remembers it in desktop-settings.json.
+fn toggle_notifications(app: &AppHandle, kind: crate::notices::Kind) {
+    let shell = app.state::<Shell>();
+    let settings = {
+        let mut settings = shell.settings.lock().unwrap();
+        // Read again first, so a change made by hand while the app runs is not overwritten.
+        let mut fresh = settings::load_settings(&shell.home.root);
+        let on = !settings.notifies(kind);
+        fresh.set_notifies(kind, on);
+        *settings = fresh;
+        settings.clone()
+    };
+    if let Err(e) = settings::save_settings(&shell.home.root, &settings) {
+        log::warn!("could not save {}: {e}", settings::SETTINGS_FILE);
+    }
+    if let Some(tray) = shell.tray.get() {
+        tray.show_settings(&settings);
+    }
+}
+
+/// Reads the backend's event log every little while and shows what is new as notifications.
+fn start_event_follow(app: AppHandle) {
+    std::thread::Builder::new()
+        .name("event-follow".into())
+        .spawn(move || {
+            let mut follower = Follower::new(app.state::<Shell>().home.root.clone());
+            loop {
+                let shell = app.state::<Shell>();
+                if shell.quitting.load(Ordering::SeqCst) {
+                    return;
+                }
+                if let Some(port) = shell.phase().serving_port() {
+                    let settings = shell.settings.lock().unwrap().clone();
+                    let api = Api::new(port, API_TIMEOUT);
+                    for notice in follower.poll(&api, &settings) {
+                        let on_click = app.clone();
+                        notify::show(
+                            &shell.identifier,
+                            &notice.title,
+                            &notice.body,
+                            Some(Box::new(move || {
+                                let app = on_click.clone();
+                                let _ = on_click.run_on_main_thread(move || {
+                                    open_page(&app, port, &notice.page)
+                                });
+                            })),
+                        );
+                    }
+                }
+                std::thread::sleep(EVENT_POLL);
+            }
+        })
+        .expect("the event follow thread");
+}
+
+/// Brings the window forward on a dashboard page, if the backend that page belongs to is
+/// still the one shown.
+fn open_page(app: &AppHandle, port: u16, page: &str) {
+    open_window(app);
+    if app.state::<Shell>().phase().serving_port() != Some(port) {
+        return;
+    }
+    if let Some(window) = app.get_webview_window(WINDOW) {
+        let _ = window.navigate(navigation::backend_page(port, page));
     }
 }
 
@@ -462,15 +542,12 @@ fn explain_tray_once(app: &AppHandle) {
     if state.tray_hint_shown {
         return;
     }
-    let shown = app
-        .notification()
-        .builder()
-        .title("Gleaner Dispatch is still running")
-        .body("Closing the window keeps it running in the tray, so it can keep spending leftover quota. Quit it from the tray icon.")
-        .show();
-    if let Err(e) = shown {
-        log::warn!("could not show a notification: {e}");
-    }
+    notify::show(
+        &shell.identifier,
+        "Gleaner Dispatch is still running",
+        "Closing the window keeps it running in the tray, so it can keep spending leftover quota. Quit it from the tray icon.",
+        None,
+    );
     state.tray_hint_shown = true;
     if let Err(e) = settings::save_state(&shell.home.root, &state) {
         log::warn!("could not save {}: {e}", settings::STATE_FILE);

@@ -67,9 +67,55 @@ given the same way (see "Settings" in [service.md](service.md)), for example
 | The first line | What runs where: "Running on port 8080", "Attached to the copy on port 8080 (started elsewhere)", "Starting…", or "Not running". |
 | Open Gleaner Dispatch | Shows the window. A click on the icon does the same (Windows, macOS). |
 | Pause all / Resume dispatch | Switches the dispatcher's "pause everything" on or off. The label shows the real state, read from the backend every 10 seconds and after each click; it is greyed out while no backend answers. |
+| Notifications ▸ | One tick box per kind of notification (see "Notifications"). Unticking one stops that kind; the choice is saved in `desktop-settings.json`. |
 | Open log folder | The folder with `backend.log` and `desktop.log` (for an attached copy, that copy's own log folder when it says where it is). |
 | Open config folder | The folder with `plans.yaml` (same rule). |
 | Quit Gleaner Dispatch | Stops the backend the app started, then ends the app. See "Quitting". |
+
+## Notifications
+
+The app reads the backend's event log every 15 seconds and shows a system notification for:
+
+| Kind (tray item) | When | A click opens |
+| --- | --- | --- |
+| When a run finishes | A run ends: "Run finished" (succeeded), "Run failed", or "Run ended: …" (stopped another way), with the task's title. | That run's page. |
+| When a task waits for review | A task is added that waits for your review (an agent filed it, or `needs_review` is on). | The Backlog, with that task selected. |
+| When a usage reading breaks or recovers | A usage reading starts failing, or works again. A reading that keeps failing is told once, not every 15 minutes. | Plans. |
+| When dispatch is paused or resumed elsewhere | "Pause everything" was switched from the dashboard, the command line, another program, or by the backend itself. Not when you did it from the tray. | Today. |
+
+Each event is told once, also across restarts: the app saves the last event it has handled in
+`desktop-state.json` (one number per backend, by its data folder) before showing anything. The
+first time the app meets a backend it starts after that backend's newest event, so old history is
+not replayed. What happened while the app was closed is shown when it starts again; if that is
+more than four things, you get the three newest and one "N more things happened".
+
+How the backend says who paused: every request from the app, the dashboard and the command line
+carries a header `X-Gleaner-Client: desktop`, `dashboard` or `cli`, and the event log keeps it as
+the event's `actor` (anything else counts as `api`). `GET /api/events?after=<id>` lists the events
+after an id, oldest first; that is what the app reads.
+
+Text from tasks is shown as plain text: on Linux, where notification services understand a few
+HTML tags, `<`, `>` and `&` are escaped; everywhere, line breaks and control characters are
+removed and long text is cut.
+
+## Settings
+
+`desktop-settings.json` in the home holds what you choose in the tray, and the port:
+
+```json
+{
+  "port": 8080,
+  "notifications": { "runs": true, "review": true, "sources": true, "pause": true }
+}
+```
+
+- `port`: the port to use when `GLEANER_PORT` is not set (default 8080).
+- `notifications`: `false` switches a kind off; anything else, or a missing key, leaves it on.
+
+You can edit it while the app is closed. The app writes it in one step (to a scratch file that
+then replaces it), keeps fields it does not know, and if the file is damaged it is renamed to
+`desktop-settings.json.damaged` and the defaults are used. `desktop-state.json` follows the same
+rules and holds what the app remembers for itself; there is no reason to edit it.
 
 ## Quitting
 
@@ -203,6 +249,9 @@ desktop/
 │  ├─ navigation.rs   what the window may show
 │  ├─ status_page.rs  the page shown while there is no backend
 │  ├─ tray.rs         the tray menu and its words
+│  ├─ notices.rs      which events become notifications, and their words
+│  ├─ follower.rs     reads the event log and remembers where it is
+│  ├─ notify.rs       shows a notification and waits for its click
 │  ├─ api.rs          the few HTTP calls the shell makes
 │  ├─ logfile.rs      the capped log files
 │  ├─ settings.rs     desktop-settings.json and desktop-state.json
@@ -260,12 +309,21 @@ behind on purpose, so a reinstall picks up where you were. Delete it by hand to 
 7. **Close the window** with its X. The window goes away, the tray icon stays, and a Windows
    notification says "Gleaner Dispatch is still running" (only this first time). Click the tray
    icon to bring the window back.
-8. **Start it again** from the Start menu while it runs: no second copy starts, the existing
+8. **A notification.** Open the dashboard's Today page in your browser at
+   `http://127.0.0.1:8080` (not in the app) and pause dispatch there. Within about 15 seconds a
+   notification says "Dispatch paused (from the dashboard)". Click it: the app's window comes
+   forward on Today. Resume in the browser; another notification says so. Pausing from the
+   tray gives no notification, on purpose. If nothing appears, check that Windows' Focus assist
+   / Do not disturb is off and that notifications for "Gleaner Dispatch" are allowed in
+   Settings → System → Notifications, then look in `desktop.log` for a line
+   `notification: Dispatch paused` (the app decided to show it) followed, if it failed, by
+   `could not show a notification: …`.
+9. **Start it again** from the Start menu while it runs: no second copy starts, the existing
    window comes forward.
-9. **Quit** from the tray. The tray icon goes away. In Task Manager (Details tab), no
+10. **Quit** from the tray. The tray icon goes away. In Task Manager (Details tab), no
    `java.exe` from `...\Gleaner Dispatch\runtime` and no `gleaner-dispatch.exe` is left. If a
    `java.exe` stays, note its command line and send it to me.
-10. **Uninstall** from Settings → Apps → Gleaner Dispatch. `%APPDATA%\Gleaner Dispatch` (your
+11. **Uninstall** from Settings → Apps → Gleaner Dispatch. `%APPDATA%\Gleaner Dispatch` (your
     config and data) stays; delete it by hand if you want everything gone.
 
 ## What is not done, and what was checked how
@@ -280,6 +338,8 @@ Linux cloud sandbox with a virtual screen; "built but never run" means exactly t
 | The app starts its backend, attaches, avoids a taken port, `--quit` leaves nothing (`app_end_to_end`) | run in CI | run in CI, and by me under xvfb | run in CI |
 | The window shows the dashboard | not looked at | looked at by me under xvfb (a screenshot) | not looked at |
 | The tray and its menu | built but never run (no tray on the runners) | built, never seen (no tray under xvfb) | built but never run |
+| Notifications decided from the event log, shown once across restarts (`tells_about_a_pause_made_elsewhere_once`; checks the decision in `desktop.log`) | run in CI | run in CI, and by me under xvfb | run in CI |
+| A notification actually appears, and a click opens the right page | built but never run | never seen (no notification service under xvfb; the app logs that it could not show it) | built but never run |
 | The tray hint notification | built but never run | built but never run | built but never run |
 | Quit with a run in progress (the question) | built but never run | built but never run | built but never run |
 | Killing the real app with a real backend | not tried | not tried (only with fakes) | not tried |

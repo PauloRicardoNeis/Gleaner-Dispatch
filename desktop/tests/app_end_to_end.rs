@@ -74,6 +74,23 @@ fn get(port: u16, path: &str) -> Option<String> {
     head.starts_with("HTTP/1.1 200").then(|| body.to_string())
 }
 
+/// POSTs an empty JSON object, saying which kind of client asks (`X-Gleaner-Client`).
+fn post(port: u16, path: &str, client: &str) -> bool {
+    let Ok(mut stream) =
+        TcpStream::connect_timeout(&(Ipv4Addr::LOCALHOST, port).into(), Duration::from_secs(2))
+    else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+    let sent = write!(
+        stream,
+        "POST {path} HTTP/1.0\r\nHost: 127.0.0.1\r\nX-Gleaner-Client: {client}\r\n\
+         Content-Type: application/json\r\nContent-Length: 2\r\n\r\n{{}}"
+    );
+    let mut answer = String::new();
+    sent.is_ok() && stream.read_to_string(&mut answer).is_ok() && answer.starts_with("HTTP/1.1 200")
+}
+
 /// The backend's process id, once a Gleaner Dispatch answers on the port.
 fn wait_for_gleaner(port: u16, limit: Duration) -> u32 {
     let deadline = Instant::now() + limit;
@@ -145,6 +162,53 @@ fn alive(pid: u32) -> bool {
         .output()
         .unwrap();
     String::from_utf8_lossy(&out.stdout).contains(&format!("\"{pid}\""))
+}
+
+/// A pause made from the command line becomes one notification, and a pause from this app
+/// none; after a restart of the app, nothing is told twice.
+fn tells_about_a_pause_made_elsewhere_once() {
+    let home = home_folder("notify");
+    let port = free_port();
+    let mut app = app_command(home.path(), port).spawn().unwrap();
+    let backend = wait_for_gleaner(port, Duration::from_secs(180));
+    wait_for_log(home.path(), "following the event log");
+
+    assert!(post(port, "/api/dispatch/pause", "desktop"));
+    assert!(post(port, "/api/dispatch/resume", "desktop"));
+    assert!(post(port, "/api/dispatch/pause", "cli"));
+    wait_for_log(home.path(), "notification: Dispatch paused");
+    assert!(post(port, "/api/dispatch/resume", "dashboard"));
+    wait_for_log(home.path(), "notification: Dispatch resumed");
+    quit(home.path(), port, &mut app);
+    wait_until_gone(backend, "the backend");
+
+    let mut app = app_command(home.path(), port).spawn().unwrap();
+    let backend = wait_for_gleaner(port, Duration::from_secs(180));
+    // The second start's first read of the event log, plus one more.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while desktop_log(home.path())
+        .matches("following the event log")
+        .count()
+        < 2
+    {
+        assert!(Instant::now() < deadline, "{}", desktop_log(home.path()));
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    std::thread::sleep(Duration::from_secs(20));
+    let log = desktop_log(home.path());
+    assert_eq!(
+        log.matches("notification: Dispatch paused").count(),
+        1,
+        "{log}"
+    );
+    assert_eq!(
+        log.matches("notification: Dispatch resumed").count(),
+        1,
+        "{log}"
+    );
+    quit(home.path(), port, &mut app);
+    wait_until_gone(backend, "the backend");
+    assert_eq!(leftovers(home.path()), Vec::<String>::new());
 }
 
 /// Every process whose command line mentions the throw-away home (Linux and macOS: ps; Windows:
@@ -341,6 +405,10 @@ fn main() {
         (
             "picks_another_port_when_something_else_has_it",
             picks_another_port_when_something_else_has_it,
+        ),
+        (
+            "tells_about_a_pause_made_elsewhere_once",
+            tells_about_a_pause_made_elsewhere_once,
         ),
     ];
     let filter = std::env::args().skip(1).find(|a| !a.starts_with('-'));

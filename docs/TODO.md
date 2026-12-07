@@ -78,6 +78,9 @@ Legend: `[x]` done, `[~]` built but not yet proven against the real provider or 
 - [~] Desktop app (`desktop/`, Tauri 2): window and tray around a backend it starts on a bundled
       Java runtime, or attaches to; see docs/desktop.md for what was run where (the tray and the
       Windows and macOS windows were never looked at by a person)
+- [~] Desktop notifications (runs, review, usage readings, pauses made elsewhere), each told once
+      across restarts; the decision is tested end to end on all three systems, but no
+      notification was ever seen on screen or clicked
 - [~] Run as a background service on login (`service/`, see docs/service.md; the Windows scripts were tried with a throw-away copy, the scheduled task was never registered, and the Linux and macOS templates are untried)
 
 ## Known gaps and follow-ups

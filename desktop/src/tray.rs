@@ -1,10 +1,12 @@
 //! The tray icon and its menu. The menu's words come from [`labels`], which needs no tray to
 //! test; [`Tray`] only puts them on the real menu items.
 
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Runtime};
 
+use crate::notices::Kind;
+use crate::settings::Settings;
 use crate::supervisor::Phase;
 
 /// Menu item ids.
@@ -15,6 +17,14 @@ pub mod ids {
     pub const LOGS: &str = "open-logs";
     pub const CONFIG: &str = "open-config";
     pub const QUIT: &str = "quit";
+    /// Followed by a notification kind's key: "notify-runs", "notify-review", ...
+    pub const NOTIFY_PREFIX: &str = "notify-";
+
+    /// The notification kind a menu item id switches, if it is one of those items.
+    pub fn notify_kind(id: &str) -> Option<super::Kind> {
+        id.strip_prefix(NOTIFY_PREFIX)
+            .and_then(super::Kind::from_key)
+    }
 }
 
 /// What the menu says right now.
@@ -63,18 +73,38 @@ pub struct Tray<R: Runtime> {
     icon: TrayIcon<R>,
     status: MenuItem<R>,
     pause: MenuItem<R>,
+    notify: Vec<(Kind, CheckMenuItem<R>)>,
 }
 
 impl<R: Runtime> Tray<R> {
     /// Builds the tray. Clicks on menu items and on the icon go to the two handlers.
     pub fn build(
         app: &AppHandle<R>,
+        settings: &Settings,
         on_menu: impl Fn(&AppHandle<R>, &str) + Send + Sync + 'static,
         on_icon_click: impl Fn(&AppHandle<R>) + Send + Sync + 'static,
     ) -> tauri::Result<Tray<R>> {
         let first = labels(&Phase::Starting { port: 0 }, None);
         let status = MenuItem::with_id(app, ids::STATUS, &first.status, false, None::<&str>)?;
         let pause = MenuItem::with_id(app, ids::PAUSE, &first.pause, false, None::<&str>)?;
+        let mut notify = Vec::new();
+        for kind in Kind::ALL {
+            let id = format!("{}{}", ids::NOTIFY_PREFIX, kind.key());
+            let item = CheckMenuItem::with_id(
+                app,
+                id,
+                kind.label(),
+                true,
+                settings.notifies(kind),
+                None::<&str>,
+            )?;
+            notify.push((kind, item));
+        }
+        let notify_refs: Vec<&dyn tauri::menu::IsMenuItem<R>> = notify
+            .iter()
+            .map(|(_, item)| item as &dyn tauri::menu::IsMenuItem<R>)
+            .collect();
+        let notifications = Submenu::with_items(app, "Notifications", true, &notify_refs)?;
         let menu = Menu::with_items(
             app,
             &[
@@ -82,6 +112,8 @@ impl<R: Runtime> Tray<R> {
                 &PredefinedMenuItem::separator(app)?,
                 &MenuItem::with_id(app, ids::OPEN, "Open Gleaner Dispatch", true, None::<&str>)?,
                 &pause,
+                &PredefinedMenuItem::separator(app)?,
+                &notifications,
                 &PredefinedMenuItem::separator(app)?,
                 &MenuItem::with_id(app, ids::LOGS, "Open log folder", true, None::<&str>)?,
                 &MenuItem::with_id(app, ids::CONFIG, "Open config folder", true, None::<&str>)?,
@@ -112,6 +144,7 @@ impl<R: Runtime> Tray<R> {
             icon,
             status,
             pause,
+            notify,
         })
     }
 
@@ -120,6 +153,13 @@ impl<R: Runtime> Tray<R> {
         let _ = self.pause.set_text(&labels.pause);
         let _ = self.pause.set_enabled(labels.pause_enabled);
         let _ = self.icon.set_tooltip(Some(&labels.tooltip));
+    }
+
+    /// Ticks the notification items as the settings say.
+    pub fn show_settings(&self, settings: &Settings) {
+        for (kind, item) in &self.notify {
+            let _ = item.set_checked(settings.notifies(*kind));
+        }
     }
 }
 
@@ -139,6 +179,16 @@ mod tests {
             ("Resume dispatch", true)
         );
         assert!(l.tooltip.contains("paused"));
+    }
+
+    #[test]
+    fn notification_items_name_their_kind() {
+        for kind in Kind::ALL {
+            let id = format!("{}{}", ids::NOTIFY_PREFIX, kind.key());
+            assert_eq!(ids::notify_kind(&id), Some(kind));
+        }
+        assert_eq!(ids::notify_kind(ids::PAUSE), None);
+        assert_eq!(ids::notify_kind("notify-everything"), None);
     }
 
     #[test]

@@ -1,8 +1,9 @@
 //! The shell's own settings and memory, each one small JSON file in the home folder:
 //!
-//! - `desktop-settings.json`: what the owner chooses (preferred port; later notifications and
-//!   start at sign-in). Fine to edit by hand while the app is closed.
-//! - `desktop-state.json`: what the app remembers for itself (that it has explained the tray).
+//! - `desktop-settings.json`: what the owner chooses (preferred port, which notifications to
+//!   show). Fine to edit by hand while the app is closed.
+//! - `desktop-state.json`: what the app remembers for itself (that it has explained the tray,
+//!   and the last event of each backend it has already turned into notifications).
 //!
 //! Both are written atomically: to a scratch file next to them, flushed to disk, then renamed
 //! over the old one, so a crash mid-write leaves the old file whole. Both are read tolerantly: a
@@ -15,6 +16,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
+use crate::notices::Kind;
+
 pub const SETTINGS_FILE: &str = "desktop-settings.json";
 pub const STATE_FILE: &str = "desktop-state.json";
 
@@ -23,21 +26,48 @@ pub const STATE_FILE: &str = "desktop-state.json";
 pub struct Settings {
     /// The port to use when `GLEANER_PORT` is not set; None means 8080.
     pub port: Option<u16>,
+    /// Kinds of notification switched off in the tray; every kind is on unless listed here.
+    pub notifications_off: Vec<Kind>,
 }
 
 impl Settings {
     pub fn from_json(object: &Map<String, Value>) -> Self {
+        let notifications = object.get("notifications").and_then(Value::as_object);
         Settings {
             port: object
                 .get("port")
                 .and_then(Value::as_u64)
                 .and_then(|p| u16::try_from(p).ok())
                 .filter(|p| *p != 0),
+            notifications_off: Kind::ALL
+                .into_iter()
+                .filter(|kind| {
+                    notifications
+                        .and_then(|n| n.get(kind.key()))
+                        .and_then(Value::as_bool)
+                        == Some(false)
+                })
+                .collect(),
         }
     }
 
     pub fn to_json(&self) -> Value {
-        json!({ "port": self.port })
+        let notifications: Map<String, Value> = Kind::ALL
+            .into_iter()
+            .map(|kind| (kind.key().to_string(), Value::Bool(self.notifies(kind))))
+            .collect();
+        json!({ "port": self.port, "notifications": notifications })
+    }
+
+    pub fn notifies(&self, kind: Kind) -> bool {
+        !self.notifications_off.contains(&kind)
+    }
+
+    pub fn set_notifies(&mut self, kind: Kind, on: bool) {
+        self.notifications_off.retain(|k| *k != kind);
+        if !on {
+            self.notifications_off.push(kind);
+        }
     }
 }
 
@@ -46,6 +76,8 @@ impl Settings {
 pub struct State {
     /// True once the owner was told that closing the window keeps the app in the tray.
     pub tray_hint_shown: bool,
+    /// For each backend (by its data folder), the id of the last event already handled.
+    pub event_cursors: Map<String, Value>,
 }
 
 impl State {
@@ -55,11 +87,26 @@ impl State {
                 .get("trayHintShown")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
+            event_cursors: object
+                .get("eventCursors")
+                .and_then(Value::as_object)
+                .map(|cursors| {
+                    cursors
+                        .iter()
+                        .filter(|(_, id)| id.as_i64().is_some())
+                        .map(|(k, v)| (k.clone(), v.clone()))
+                        .collect()
+                })
+                .unwrap_or_default(),
         }
     }
 
     pub fn to_json(&self) -> Value {
-        json!({ "trayHintShown": self.tray_hint_shown })
+        json!({ "trayHintShown": self.tray_hint_shown, "eventCursors": self.event_cursors })
+    }
+
+    pub fn event_cursor(&self, backend: &str) -> Option<i64> {
+        self.event_cursors.get(backend).and_then(Value::as_i64)
     }
 }
 
@@ -165,15 +212,29 @@ mod tests {
     fn saves_and_loads() {
         let tmp = tempfile::tempdir().unwrap();
         let home = tmp.path().join("Configurações do João");
-        save_settings(&home, &Settings { port: Some(8091) }).unwrap();
+        save_settings(
+            &home,
+            &Settings {
+                port: Some(8091),
+                ..Default::default()
+            },
+        )
+        .unwrap();
         save_state(
             &home,
             &State {
                 tray_hint_shown: true,
+                ..Default::default()
             },
         )
         .unwrap();
-        assert_eq!(load_settings(&home), Settings { port: Some(8091) });
+        assert_eq!(
+            load_settings(&home),
+            Settings {
+                port: Some(8091),
+                ..Default::default()
+            }
+        );
         assert!(load_state(&home).tray_hint_shown);
         // No scratch files are left.
         assert_eq!(fs::read_dir(&home).unwrap().count(), 2);
@@ -186,10 +247,61 @@ mod tests {
         fs::write(&path, r#"{"port": "eighty", "fromTheFuture": {"x": 1}}"#).unwrap();
         let settings = load_settings(tmp.path());
         assert_eq!(settings.port, None);
-        save_settings(tmp.path(), &Settings { port: Some(9000) }).unwrap();
+        save_settings(
+            tmp.path(),
+            &Settings {
+                port: Some(9000),
+                ..Default::default()
+            },
+        )
+        .unwrap();
         let saved: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(saved["port"], 9000);
         assert_eq!(saved["fromTheFuture"]["x"], 1);
+    }
+
+    #[test]
+    fn notifications_are_on_unless_switched_off() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut settings = load_settings(tmp.path());
+        assert!(Kind::ALL.into_iter().all(|kind| settings.notifies(kind)));
+        settings.set_notifies(Kind::Sources, false);
+        settings.set_notifies(Kind::Sources, false);
+        settings.set_notifies(Kind::Pause, false);
+        settings.set_notifies(Kind::Pause, true);
+        save_settings(tmp.path(), &settings).unwrap();
+        let loaded = load_settings(tmp.path());
+        assert!(!loaded.notifies(Kind::Sources));
+        assert!(loaded.notifies(Kind::Pause) && loaded.notifies(Kind::Runs));
+        let saved: Value =
+            serde_json::from_str(&fs::read_to_string(tmp.path().join(SETTINGS_FILE)).unwrap())
+                .unwrap();
+        assert_eq!(saved["notifications"]["sources"], false);
+        assert_eq!(saved["notifications"]["runs"], true);
+        // A hand-written "no" in a form other than false leaves the kind on.
+        let object = json!({"notifications": {"runs": "no", "review": false}});
+        let settings = Settings::from_json(object.as_object().unwrap());
+        assert!(settings.notifies(Kind::Runs) && !settings.notifies(Kind::Review));
+    }
+
+    #[test]
+    fn event_cursors_are_kept_per_backend() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut state = load_state(tmp.path());
+        assert_eq!(state.event_cursor("C:\\Users\\João\\data"), None);
+        state
+            .event_cursors
+            .insert("C:\\Users\\João\\data".into(), json!(41));
+        save_state(tmp.path(), &state).unwrap();
+        let loaded = load_state(tmp.path());
+        assert_eq!(loaded.event_cursor("C:\\Users\\João\\data"), Some(41));
+        assert!(loaded.tray_hint_shown == state.tray_hint_shown);
+        let object = json!({"eventCursors": {"a": "x", "b": 3}});
+        let state = State::from_json(object.as_object().unwrap());
+        assert_eq!(
+            (state.event_cursor("a"), state.event_cursor("b")),
+            (None, Some(3))
+        );
     }
 
     #[test]
@@ -209,7 +321,14 @@ mod tests {
             fs::read_to_string(tmp.path().join("desktop-settings.json.damaged")).unwrap(),
             "{\"port\": 80"
         );
-        save_settings(tmp.path(), &Settings { port: Some(8080) }).unwrap();
+        save_settings(
+            tmp.path(),
+            &Settings {
+                port: Some(8080),
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert_eq!(load_settings(tmp.path()).port, Some(8080));
     }
 }
