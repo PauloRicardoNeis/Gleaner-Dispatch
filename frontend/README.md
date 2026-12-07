@@ -87,6 +87,7 @@ do not want that.
 | `npm run build` | Type-checks, then writes the static site to `dist/` |
 | `npm run preview` | Serves `dist/` on port 4173, with the same `/api` forwarding |
 | `npm run generate:api` | Regenerates the API types from the backend (see below) |
+| `npm run a11y` | Accessibility checks of every page with axe-core (see [a11y/README.md](a11y/README.md)) |
 
 ## The typed API client
 
