@@ -79,7 +79,7 @@ Legend: `[x]` done, `[~]` built but not yet proven against the real provider or 
 
 ## Known gaps and follow-ups
 
-- [ ] Claude fallback source (parsing the `/usage` screen) is not built; Claude has one source
+- [~] Claude fallback source: Claude Code's status line posts its `rate_limits` to `POST /api/collectors/claude/statusline` (see docs/collectors.md); tested with a recorded object only. Reading the `/usage` screen is not built
 - [ ] Plans without a working collector get no overrun stop and no learned costs (manual readings are too sparse)
 - [ ] A draft pull request has never been opened for real (`gh pr create` was only checked against its help text)
 - [x] The dashboard's API types were not regenerated after slice 7 (new optional run fields, `/api/estimates`)
@@ -107,6 +107,7 @@ dashboard, the command line and a failing run all behaved.
 - [x] `codex app-server` rate limits call works with the installed Codex version (Codex CLI 0.169.1 on Windows:
       both windows read)
 - [ ] Gemini quota call returns readings with the local Gemini CLI Google sign-in (sign in with `gemini`, start Gleaner, check the Plans page and the event log for `gemini/` failures)
+- [ ] Claude Code status line posts reach Gleaner and show `Gleaner · 5h …` (set `statusLine` as in docs/collectors.md, ask Claude one thing, look at the Plans page: samples marked STATUSLINE appear only when the usage endpoint fails)
 - [ ] Claude Code headless flags and allowed-tools list behave as expected on a real repo
 - [ ] Plan names and windows in `config/plans.yaml` match the real subscriptions
 - [ ] Reading Claude usage every 2 minutes during a run does not hit a rate limit

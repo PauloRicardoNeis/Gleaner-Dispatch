@@ -67,8 +67,10 @@ class CollectorsWiringTest {
         // The test plan's provider is anthropic, so the Claude source was looked at; there is no openai plan.
         mvc.perform(get("/api/collectors"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[?(@.collector == 'claude')].source").value("oauth-usage"))
-                .andExpect(jsonPath("$[?(@.collector == 'claude')].state").value("ABSENT"))
+                .andExpect(jsonPath("$[?(@.collector == 'claude')].source").value(
+                        org.hamcrest.Matchers.contains("oauth-usage", "statusline")))
+                .andExpect(jsonPath("$[?(@.collector == 'claude')].state").value(
+                        org.hamcrest.Matchers.contains("ABSENT", "ABSENT")))
                 .andExpect(jsonPath("$[?(@.collector == 'codex')].source").value(
                         org.hamcrest.Matchers.contains("app-server", "session-logs")));
     }

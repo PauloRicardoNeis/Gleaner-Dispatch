@@ -76,7 +76,10 @@ public class ProviderCollector implements UsageCollector {
     private final Clock clock;
 
     private final Map<UsageSource, Memory> memory = new LinkedHashMap<>();
-    /** Window id to the time of the last sample we produced for it, so an unchanged log entry is not stored twice. */
+    /**
+     * Window id to the time of the last dated sample we produced for it (readings with a
+     * {@code takenAt}), so an unchanged log entry or status line reading is not stored twice.
+     */
     private final Map<String, Instant> lastTakenAt = new HashMap<>();
     private boolean noPlanLogged;
 
@@ -207,7 +210,11 @@ public class ProviderCollector implements UsageCollector {
                 }
                 boolean repeat = reading.takenAt() != null && reading.takenAt().equals(lastTakenAt.get(window.id()));
                 if (!repeat) {
-                    lastTakenAt.put(window.id(), reading.takenAt());
+                    // A reading of "now" (takenAt null) says nothing about a dated reading's age, so it
+                    // must not erase the date a fallback's repeat is recognised by.
+                    if (reading.takenAt() != null) {
+                        lastTakenAt.put(window.id(), reading.takenAt());
+                    }
                     double percent = Math.max(0, Math.min(100, reading.usedPercent()));
                     samples.add(new NewUsageSample(window.id(), reading.takenAt(), percent, reading.resetsAt(),
                             source.sampleSource(), null));

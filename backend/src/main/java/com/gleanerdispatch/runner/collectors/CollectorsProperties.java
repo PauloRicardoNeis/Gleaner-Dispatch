@@ -21,6 +21,9 @@ public record CollectorsProperties(@DefaultValue Claude claude, @DefaultValue Co
      * @param keychainService macOS Keychain entry that holds the same JSON; empty to never ask the Keychain
      * @param userAgent       sent as the User-Agent header
      * @param timeout         for one HTTP call
+     * @param statuslineEnabled false removes the second source (rate limits from Claude Code's status line)
+     *                          and the endpoint the status line posts to
+     * @param statuslineMaxAge  status line readings whose numbers last changed longer ago than this are not used
      */
     public record Claude(
             @DefaultValue("true") boolean enabled,
@@ -28,7 +31,9 @@ public record CollectorsProperties(@DefaultValue Claude claude, @DefaultValue Co
             @DefaultValue("~/.claude/.credentials.json") String credentialsFile,
             @DefaultValue("Claude Code-credentials") String keychainService,
             @DefaultValue("gleaner-dispatch") String userAgent,
-            @DefaultValue("PT20S") Duration timeout) {
+            @DefaultValue("PT20S") Duration timeout,
+            @DefaultValue("true") boolean statuslineEnabled,
+            @DefaultValue("PT30M") Duration statuslineMaxAge) {
     }
 
     /**

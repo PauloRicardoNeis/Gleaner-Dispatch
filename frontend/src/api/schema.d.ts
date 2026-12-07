@@ -161,6 +161,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/collectors/claude/statusline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["claudeStatusLine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{id}": {
         parameters: {
             query?: never;
@@ -446,7 +462,7 @@ export interface components {
             /** Format: date-time */
             resetsAt?: string;
             /** @enum {string} */
-            source?: "OAUTH_USAGE" | "CLI" | "LOGS" | "OWN_RUNS" | "MANUAL";
+            source?: "OAUTH_USAGE" | "CLI" | "LOGS" | "STATUSLINE" | "OWN_RUNS" | "MANUAL";
             note?: string;
         };
         UsageSample: {
@@ -460,7 +476,7 @@ export interface components {
             /** Format: date-time */
             resetsAt?: string;
             /** @enum {string} */
-            source?: "OAUTH_USAGE" | "CLI" | "LOGS" | "OWN_RUNS" | "MANUAL";
+            source?: "OAUTH_USAGE" | "CLI" | "LOGS" | "STATUSLINE" | "OWN_RUNS" | "MANUAL";
             note?: string;
         };
         EstimateRequest: {
@@ -1072,6 +1088,26 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["DispatchStatus"];
+                };
+            };
+        };
+    };
+    claudeStatusLine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
                 };
             };
         };

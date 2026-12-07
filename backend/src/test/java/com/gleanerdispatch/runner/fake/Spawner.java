@@ -21,6 +21,12 @@ public final class Spawner {
     private Spawner() {
     }
 
+    /** Whether a process running this program (a full path, as {@link ProcessHandle.Info#command()} gives it) is one of the hanging children. */
+    public static boolean isHangProgram(String command) {
+        String name = Path.of(command).getFileName().toString().toLowerCase(Locale.ROOT);
+        return name.equals(HANG.get(0)) || name.equals(HANG.get(0) + ".exe");
+    }
+
     public static void main(String[] args) throws Exception {
         Path pids = Path.of(args[0]);
         for (int i = 0; i < 300; i++) {
