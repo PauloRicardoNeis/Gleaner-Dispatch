@@ -10,7 +10,7 @@ same commit, and the pull request shows the before and after.
 
 What makes the pictures repeatable:
 
-- **Data**: the demo backend (`mock/demoData.ts`), answered inside the browser
+- **Data**: the demo backend (`mock/demoBackend.ts`), answered inside the browser
   (`.storybook/demoFetch.ts`), built fresh for every story.
 - **Time**: the clock is fixed at 2026-12-01 15:00 UTC, so "3 minutes ago" and countdowns never
   move.

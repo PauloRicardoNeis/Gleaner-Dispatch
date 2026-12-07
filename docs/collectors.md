@@ -9,7 +9,7 @@ trackers use, and they can change without notice. That is why each provider has 
 and why a broken source is reported in the event log.
 
 **Nothing here has been run against a real sign-in yet.** It was built in a sandbox with no Claude
-or Codex account, from the public docs and from other trackers' source code, and tested against
+or Codex or Gemini account, from the public docs and from other trackers' source code, and tested against
 fake servers and fixture files. Work through [the checklist](#how-to-verify-on-your-computer) once.
 
 ## How it works
@@ -85,7 +85,122 @@ runs. This app does not refresh it. When it has expired you get one `source_fail
 "Open Claude Code once so it refreshes the token"; after you do, the next tick writes
 `source_recovered`. If you rarely open Claude Code, expect gaps in the Claude readings.
 
-Not built: the fallback of running `claude` and reading its `/usage` screen.
+### Second source: Claude Code's status line
+
+When the usage endpoint fails (expired token, changed endpoint, missing `user:profile` scope),
+the Claude collector falls back to what Claude Code itself reports. Claude Code can run a command
+for its status line and pipes it a JSON object; for Pro, Max and Ultra subscribers that object has
+`rate_limits` after the session's first answer
+(<https://code.claude.com/docs/en/statusline>):
+
+```json
+{ "rate_limits": {
+    "five_hour": { "used_percentage": 23.5, "resets_at": 1796014800 },
+    "seven_day": { "used_percentage": 41.2, "resets_at": 1796385600 } } }
+```
+
+To feed it to Gleaner, set the status line in `~/.claude/settings.json` (this replaces any status
+line you already have). On macOS and Linux:
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "curl -s --max-time 2 -X POST --data-binary @- -H 'Content-Type: application/json' http://127.0.0.1:8080/api/collectors/claude/statusline"
+  }
+}
+```
+
+On Windows, Claude Code runs the command through Git Bash if it is installed, otherwise through
+PowerShell, where the curl line above does not work (`curl` is another command there and `@-`
+is PowerShell syntax). Use a small PowerShell script instead, which works through either. Save
+this as `C:\Users\<you>\.claude\gleaner-statusline.ps1`:
+
+```powershell
+# Sends Claude Code's status line JSON to Gleaner and prints Gleaner's answer as the status line.
+$stdin = [Console]::OpenStandardInput()
+$body = New-Object System.IO.MemoryStream
+$stdin.CopyTo($body)
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+try {
+    Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8080/api/collectors/claude/statusline `
+        -ContentType 'application/json' -Body $body.ToArray() -TimeoutSec 2
+} catch {
+    # Gleaner is not running: print nothing, Claude Code carries on.
+}
+```
+
+and point the status line at it, with forward slashes (Git Bash drops backslashes) and no quotes:
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "powershell -NoProfile -ExecutionPolicy Bypass -File C:/Users/<you>/.claude/gleaner-statusline.ps1"
+  }
+}
+```
+
+`-ExecutionPolicy Bypass` applies to this one script run only; without it, Windows' default
+policy refuses to run any `.ps1` file. The script sends the bytes Claude Code gives it unchanged,
+so folder names with accents cannot turn into invalid JSON on the way.
+
+To try it without Claude Code, send the recorded object (from the repository root). Unix shells:
+
+```sh
+curl -s -X POST --data-binary @backend/src/test/resources/collectors/claude-statusline.json \
+  -H 'Content-Type: application/json' http://127.0.0.1:8080/api/collectors/claude/statusline
+```
+
+PowerShell:
+
+```powershell
+Get-Content backend\src\test\resources\collectors\claude-statusline.json -Raw |
+    powershell -NoProfile -ExecutionPolicy Bypass -File $HOME\.claude\gleaner-statusline.ps1
+```
+
+The recorded object's reset times (30 November 2026) are in the past by now, so Gleaner answers
+just `Gleaner` and keeps nothing; edit `resets_at` to a future Unix time to see the numbers.
+
+`POST /api/collectors/claude/statusline` keeps the rate limits and answers with a short text that
+becomes the status line, for example `Gleaner · 5h 24% · 7d 41%`. If Gleaner is not running,
+the command prints nothing and the status line is empty; Claude Code carries on.
+
+How it is used:
+
+- Only `used_percentage` (a number from 0 up, capped at 100), `resets_at` (seconds since 1970)
+  and `session_id` are read. Everything else Claude Code sends (folder, model, cost) is ignored
+  and never stored or logged; the session id is held in memory only, to tell sessions apart (see
+  below). Bodies over 256 KiB (counted in bytes) are refused with 413 without being read further,
+  anything that is not a JSON object with 400, and any content type other than
+  `application/json` with 415 (so a web page cannot post fake numbers to it without a CORS
+  preflight, which the app does not allow). A window whose `resets_at` is there but is not a
+  usable time is left out; the other windows of the same post are kept.
+- With `claude.statusline-enabled: false` (or the Claude collector switched off) the endpoint does
+  not exist: posts get 404 and nothing is kept.
+- Readings are kept in memory only. On the next tick the collector asks the usage endpoint first;
+  only if that fails does it use the status line, and only readings younger than
+  `statusline-max-age` (30 minutes). A window whose reset time has passed is left out.
+- How old a reading is: Claude Code's object has no time for its `rate_limits`. They come from the
+  session's last answer, but Claude Code also redraws the status line without a new answer (a new
+  or resumed session, a mode change, a reset time passing), and an idle session then sends its old
+  numbers again. So Gleaner dates a reading by when that session's numbers last changed, not by
+  when the post arrived: repeating the same numbers does not make them younger, and a quiet
+  session's old numbers never replace a busier session's newer ones. The price: when you keep
+  working but the percentages do not move (light use, whole-number rounding), the reading still
+  ages out after `statusline-max-age`. Limit: the first post of a session after Gleaner starts is
+  dated on arrival, even if that session has been idle for hours.
+- Each kind becomes `<plan id>.<kind>` exactly like the endpoint's, so `five_hour` and
+  `seven_day` land in the same windows. Samples carry the source `STATUSLINE`.
+- This source only knows what was true when Claude Code last drew its status line, so it is a
+  stopgap: if you are not using Claude Code, it has nothing new.
+
+Not verified: no real Claude Code has posted to this endpoint. The tests use a recorded object in
+the documented shape (`src/test/resources/collectors/claude-statusline.json`). The endpoint has no
+sign-in, like the rest of the local API; it listens on 127.0.0.1 only.
+
+Not built: running `claude` and reading its `/usage` screen. The status line gives the same numbers
+without driving a terminal program.
 
 ## Codex
 
@@ -122,6 +237,54 @@ line, and the same line is not stored twice.
 This source only knows what was true when Codex last ran, so it is a stopgap for when the
 app-server call breaks.
 
+## Gemini
+
+`POST https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota`, the call Gemini CLI itself
+makes to show its quota. Headers: `Authorization: Bearer <access token>` and
+`Content-Type: application/json`. Body: `{"project": "<Code Assist project id>"}`. It only reads;
+no prompt is sent and no quota is spent.
+
+The access token is the one Gemini CLI saved when you signed in with Google: the file
+`~/.gemini/oauth_creds.json`, keys `access_token` and `expiry_date` (milliseconds since 1970). It
+is read fresh on each tick and never stored, logged, or put in an error message. A token that is not
+a plain bearer token (for example one with a line break in it) is refused before any call, with a
+message that quotes none of it. If you use Gemini CLI with an API key or Vertex AI instead, that
+file does not exist and the collector stays quiet.
+
+When a call fails, the error (in the log, the `source_failure` event and `GET /api/collectors`)
+names the call and the HTTP status, plus Google's error code such as `PERMISSION_DENIED` when the
+answer has one. Nothing else from the answer is shown, since a server or proxy could echo the
+request, token included. Redirects are not followed, so the token only ever goes to `base-url`.
+
+The project id is, in this order: the `gemini.project` setting, the `GOOGLE_CLOUD_PROJECT` or
+`GOOGLE_CLOUD_PROJECT_ID` environment variable (Gemini CLI reads the same two), or the
+`cloudaicompanionProject` that `POST /v1internal:loadCodeAssist` returns for your account (the free
+tier gets a project Google manages). A looked-up project is kept for the sign-in it was found with
+(a one-way fingerprint of the file's `refresh_token`, which stays the same while Gemini CLI
+refreshes the access token). It is looked up again when you sign in to Gemini CLI again, perhaps
+with another account, and after the quota call answers HTTP 403 or 404.
+
+The answer is a list of buckets, one per model and kind of limit:
+
+```json
+{ "buckets": [
+  { "modelId": "gemini-2.5-pro",   "tokenType": "REQUESTS", "remainingFraction": 0.82,
+    "remainingAmount": "820", "resetTime": "2026-12-01T00:00:00Z" },
+  { "modelId": "gemini-2.5-flash", "tokenType": "REQUESTS", "remainingFraction": 0.97, "resetTime": "..." } ] }
+```
+
+Each model becomes the window `<plan id>.<model id>` (for example `google.gemini-2.5-pro`), with
+used = 100 × (1 − remainingFraction). A bucket without `remainingFraction` but with
+`remainingAmount` `"0"` is used up (100%); one with only a positive amount, or with neither, is
+skipped, since there is no total to compare the amount with. A model with several buckets keeps its most used one. On top
+of that, the window `<plan id>.daily` (1440 minutes, the one in the default `plans.yaml`) gets the
+**most used bucket of all models**, so the app never thinks there is more left than the tightest
+model has. To track a model on its own, add a window with its id as `kind` to the plan.
+
+**Expired token.** As with Claude, the token is short-lived and this app does not refresh it
+(that would mean borrowing Gemini CLI's own OAuth client). When it has expired you get one
+`source_failure` event saying "Open Gemini CLI once so it refreshes the token".
+
 ## Settings
 
 In `backend/src/main/resources/application.yaml`, under `gleaner.collectors`. Each can also be set
@@ -135,6 +298,8 @@ with an environment variable, e.g. `GLEANER_COLLECTORS_CODEX_BINARY=/opt/codex/b
 | `claude.keychain-service` | `Claude Code-credentials` | macOS Keychain entry; empty = never ask the Keychain |
 | `claude.user-agent` | `gleaner-dispatch` | `User-Agent` header (see checklist step 3) |
 | `claude.timeout` | `PT20S` | Limit for the HTTP call |
+| `claude.statusline-enabled` | `true` | Accept status line posts and use them as the fallback; `false` makes the endpoint answer 404 |
+| `claude.statusline-max-age` | `PT30M` | Ignore status line readings whose numbers last changed longer ago than this |
 | `codex.enabled` | `true` | Switch the Codex collector off with `false` |
 | `codex.binary` | `codex` | Name to look up on the `PATH`, or a full path |
 | `codex.app-server-args` | `app-server` | Arguments after the binary (comma-separated) |
@@ -142,8 +307,14 @@ with an environment variable, e.g. `GLEANER_COLLECTORS_CODEX_BINARY=/opt/codex/b
 | `codex.timeout` | `PT20S` | Limit for one whole app-server call |
 | `codex.logs-enabled` | `true` | Use the session-log fallback |
 | `codex.logs-max-age` | `PT30M` | Ignore log readings older than this |
+| `gemini.enabled` | `true` | Switch the Gemini collector off with `false` |
+| `gemini.base-url` | `https://cloudcode-pa.googleapis.com` | Where the Code Assist API lives |
+| `gemini.credentials-file` | `~/.gemini/oauth_creds.json` | Gemini CLI's Google sign-in file |
+| `gemini.project` | empty | Code Assist project id; empty = environment, then `loadCodeAssist` |
+| `gemini.user-agent` | `gleaner-dispatch` | `User-Agent` header |
+| `gemini.timeout` | `PT20S` | Limit for each HTTP call |
 
-In tests (`application-test.yaml`) both collectors are off.
+In tests (`application-test.yaml`) all collectors are off.
 
 ## How to verify on your computer
 
@@ -207,12 +378,25 @@ Checked against public sources (docs and other trackers' code), not against a li
   (<https://lin-guanguo.github.io/llm-memory-research/agent-cli/codex-session-file-schema/>) and
   abtop's Codex collector.
 
+- Gemini: the `retrieveUserQuota` and `loadCodeAssist` URLs (`<endpoint>/v1internal:<method>`,
+  POST, JSON), the bucket fields (`modelId`, `tokenType`, `remainingFraction`, `remainingAmount`,
+  `resetTime`), `cloudaicompanionProject`, the client metadata and the project environment
+  variables: Gemini CLI's own `code_assist` modules, read from a published copy of its core
+  package (<https://cdn.jsdelivr.net/npm/@office-ai/aioncli-core@0.30.6/dist/src/code_assist/types.d.ts>).
+  The credentials file and its keys: CodexBar's Gemini provider
+  (<https://www.mintlify.com/steipete/codexbar/providers/gemini>), which makes the same call.
+- Claude Code status line `rate_limits` (`used_percentage`, `resets_at` in seconds, only for
+  subscribers, only after the first answer): <https://code.claude.com/docs/en/statusline>.
+
 Guesses and open points:
 
 - Whether the Claude endpoint needs a `claude-code/...` User-Agent. burnrate sends one; this app
   sends `gleaner-dispatch` by default. See checklist step 3.
 - burnrate also checks that the token has the `user:profile` scope. This app does not check; a
   token without it would show up as an HTTP error from the endpoint.
+- Gemini: that the buckets reset daily (the `daily` window assumes 24 hours); that a free-tier
+  account gets its project from `loadCodeAssist` without onboarding first; and whether Google
+  minds a `gleaner-dispatch` User-Agent. None was tried against a real account.
 - `resets_in_seconds` in older Codex logs is supported from memory of older formats; no current
   source confirms it.
 - On Windows, `codex` installed through npm is a `.cmd` file; the code looks for `codex.exe` and

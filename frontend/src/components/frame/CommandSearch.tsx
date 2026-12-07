@@ -2,7 +2,7 @@
 // tasks, the runs and the actions; with no match it offers to make a task with that title.
 // Arrow keys move, Enter opens, ⌘Enter runs the selected task now, Esc closes.
 import { Modal } from "@mantine/core";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { usePauseChange, useRunNow } from "../../api/dispatchQueries";
 import { useModel } from "../../api/useModel";
@@ -27,18 +27,14 @@ const PAGE_LETTER: Record<string, string> = { "/": "T", "/plans": "P", "/backlog
 
 export function CommandSearch({ opened, onClose }: { opened: boolean; onClose: () => void }) {
   return (
-    <Modal
-      opened={opened}
-      onClose={onClose}
-      withCloseButton={false}
-      padding={0}
-      size={580}
-      yOffset="12vh"
-      classNames={{ content: "cs-modal" }}
-      aria-label="Command search"
-    >
-      {opened && <Palette onClose={onClose} />}
-    </Modal>
+    // The parts of Modal one by one, so the dialog itself gets the name (a plain Modal puts an
+    // aria-label on its outer wrapper, which has no role, and leaves the dialog unnamed).
+    <Modal.Root opened={opened} onClose={onClose} size={580} yOffset="12vh" radius="md" padding={0}>
+      <Modal.Overlay backgroundOpacity={0.6} blur={2} />
+      <Modal.Content className="cs-modal" aria-label="Command search" aria-labelledby={undefined}>
+        <Modal.Body p={0}>{opened && <Palette onClose={onClose} />}</Modal.Body>
+      </Modal.Content>
+    </Modal.Root>
   );
 }
 
@@ -169,6 +165,14 @@ function Palette({ onClose }: { onClose: () => void }) {
   const selected = items[Math.min(active, items.length - 1)];
   const runNow = useRunNow(selected?.taskId ?? "");
   const noMatches = query.trim() !== "" && items.length === 1;
+  const selectedOptionId = selected != null ? `cs-${selected.id}` : undefined;
+
+  // The focus never leaves the input, so the browser does not scroll the list for us.
+  useEffect(() => {
+    if (selectedOptionId != null) {
+      document.getElementById(selectedOptionId)?.scrollIntoView({ block: "nearest" });
+    }
+  }, [selectedOptionId]);
 
   function onKeyDown(event: React.KeyboardEvent) {
     if (event.key === "ArrowDown") {
@@ -200,13 +204,18 @@ function Palette({ onClose }: { onClose: () => void }) {
             setActive(0);
           }}
           placeholder="Search tasks, plans and runs, or type a command"
+          role="combobox"
           aria-label="Search or run a command"
+          aria-expanded
+          aria-autocomplete="list"
           aria-controls="cs-list"
-          aria-activedescendant={selected != null ? `cs-${selected.id}` : undefined}
+          aria-activedescendant={selectedOptionId}
         />
         {query.trim() !== "" && !noMatches && <span className="mono muted cs-count">{items.length - 1} results</span>}
       </div>
-      <div className="cs-list" id="cs-list" role="listbox">
+      {/* No tab stop: the input owns the focus and points at the selected option. A click on an
+          option must not take the focus away from the input either. */}
+      <div className="cs-list" id="cs-list" role="listbox" aria-label="Results" onMouseDown={(event) => event.preventDefault()}>
         {noMatches && <div className="cs-empty">Nothing matches "{query.trim()}".</div>}
         {items.map((item, index) => {
           const header = !noMatches && item.group !== lastGroup ? item.group : null;

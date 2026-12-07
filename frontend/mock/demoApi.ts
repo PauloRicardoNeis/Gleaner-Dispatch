@@ -1,9 +1,12 @@
 // A demo backend inside the Vite dev server: `npm run dev:demo` serves made-up plans, tasks and
-// runs (from demoData.ts) at /api, so the dashboard can be seen and screenshot without the Java
-// backend or any real quota. Never used by `npm run dev` or by the built app.
+// runs (the scenario of the design boards, see demoBackend.ts) at /api, so the dashboard can be
+// seen and screenshot without the Java backend or any real quota. POSTs change the in-memory data,
+// so buttons work. Never used by `npm run dev` or by the built app.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
-import { buildState, handle, type Json } from "./demoData.ts";
+import { createDemoBackend } from "./demoBackend.ts";
+
+type Json = Record<string, unknown>;
 
 function send(res: ServerResponse, status: number, body: unknown, type = "application/json") {
   res.statusCode = status;
@@ -24,7 +27,7 @@ async function readBody(req: IncomingMessage): Promise<Json> {
 }
 
 export function demoApi(): Plugin {
-  const state = buildState(Date.now());
+  const backend = createDemoBackend();
   return {
     name: "gleaner-demo-api",
     configureServer(server) {
@@ -35,7 +38,7 @@ export function demoApi(): Plugin {
           return;
         }
         const body = req.method === "POST" || req.method === "PATCH" ? await readBody(req) : {};
-        const answer = handle(state, req.method ?? "GET", url.pathname, url.searchParams, body);
+        const answer = backend(req.method ?? "GET", url.pathname, url.searchParams, body);
         if (answer == null) {
           send(res, 404, { detail: `The demo backend has no ${req.method} ${url.pathname}` });
           return;

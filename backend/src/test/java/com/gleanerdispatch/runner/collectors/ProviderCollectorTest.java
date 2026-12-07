@@ -204,6 +204,22 @@ class ProviderCollectorTest {
     }
 
     @Test
+    void aLiveReadingInBetweenDoesNotMakeAnUnchangedFallbackReadingNewAgain() {
+        // The best source reads "now" (no date); the fallback has a dated reading that does not change.
+        Instant posted = Instant.parse("2026-11-30T03:50:42Z");
+        fallback.readings = List.of(new WindowReading("five_hour", null, 29, null, posted));
+
+        best.failure = new IllegalStateException("token expired");
+        assertThat(collector.collect()).extracting(NewUsageSample::source).containsExactly(SampleSource.LOGS);
+
+        best.failure = null;
+        assertThat(collector.collect()).extracting(NewUsageSample::source).containsExactly(SampleSource.CLI);
+
+        best.failure = new IllegalStateException("token expired");
+        assertThat(collector.collect()).isEmpty();
+    }
+
+    @Test
     void aProviderWithoutAPlanCollectsNothing() {
         ProviderCollector noPlan = new ProviderCollector(name, "no-such-provider", List.of(best), plans, windows,
                 events, Clock.systemUTC());

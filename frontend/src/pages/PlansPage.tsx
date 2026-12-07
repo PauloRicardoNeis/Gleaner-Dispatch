@@ -3,12 +3,12 @@
 // and the readings; right, the sum behind the ripe number, the dispatch rules and the planned work.
 // On a phone: plan chips, figures, chart, the sum, then the readings.
 import { Button, SegmentedControl } from "@mantine/core";
-import { useHotkeys } from "@mantine/hooks";
 import { useSearchParams } from "react-router";
 import { usePauseChange } from "../api/dispatchQueries";
 import { useSamples, useWindows } from "../api/queries";
 import { useModel } from "../api/useModel";
 import { useAppActions } from "../components/frame/actions";
+import { usePageKeys } from "../components/frame/usePageKeys";
 import { Kbd, Meter, Notice, StatTile, StatusDot } from "../components/ui/parts";
 import {
   FilterChips,
@@ -53,7 +53,7 @@ export function PlansPage() {
     const index = plans.findIndex((candidate) => candidate.id === plan.id);
     select(plans[(index + step + plans.length) % plans.length]!.id);
   };
-  useHotkeys([
+  usePageKeys([
     ["j", () => move(1)],
     ["k", () => move(-1)],
   ]);
@@ -266,18 +266,22 @@ function Readings({ samples, compact, loading }: { samples: Parameters<typeof re
   return (
     <div className="g-table p-readings" role="table" aria-label="Readings">
       <div className="g-tr g-th" role="row">
-        <span className="p-c-when">Reading</span>
-        <span className="p-c-used">Used</span>
-        <span className="p-c-src">Source</span>
-        <span className="p-c-change">Change</span>
+        <span className="p-c-when" role="columnheader">Reading</span>
+        <span className="p-c-used" role="columnheader">Used</span>
+        <span className="p-c-src" role="columnheader">Source</span>
+        <span className="p-c-change" role="columnheader">Change</span>
       </div>
-      {list.length === 0 && <div className="g-notice">{loading ? "Loading…" : "No readings in this window yet."}</div>}
+      {list.length === 0 && (
+        <div className="g-notice" role="row">
+          <span role="cell">{loading ? "Loading…" : "No readings in this window yet."}</span>
+        </div>
+      )}
       {list.map(({ sample, change }) => (
         <div key={sample.id ?? sample.takenAt} className="g-tr" role="row">
-          <span className="p-c-when mono">{formatDayClock(sample.takenAt ?? "")}</span>
-          <span className="p-c-used mono">{formatPercent(sample.usedPercent ?? 0)}</span>
-          <span className="p-c-src">{sourceLabel(sample.source)}</span>
-          <span className="p-c-change muted">{change != null ? `${change >= 0 ? "+" : ""}${change.toFixed(1)} since last` : ""}</span>
+          <span className="p-c-when mono" role="cell">{formatDayClock(sample.takenAt ?? "")}</span>
+          <span className="p-c-used mono" role="cell">{formatPercent(sample.usedPercent ?? 0)}</span>
+          <span className="p-c-src" role="cell">{sourceLabel(sample.source)}</span>
+          <span className="p-c-change muted" role="cell">{change != null ? `${change >= 0 ? "+" : ""}${change.toFixed(1)} since last` : ""}</span>
         </div>
       ))}
     </div>

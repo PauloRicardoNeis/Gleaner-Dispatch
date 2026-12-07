@@ -1,10 +1,10 @@
-// The demo backend's data and answers: made-up plans, tasks and runs (the scenario of the design
-// boards), built relative to a start time, and an answer for each API call the dashboard makes.
-// POSTs change the in-memory data, so buttons work.
-//
-// Used by `npm run dev:demo` (through demoApi.ts, inside the Vite dev server) and by the
-// component catalogue (Storybook, in the browser), so it must not use anything from Node.
-// Everything is deterministic for a given start time: the visual tests fix the clock.
+// The demo backend itself: made-up plans, tasks and runs (the scenario of the design boards) and
+// the answers to the API calls the dashboard makes. POSTs change the in-memory data, so buttons
+// work. Served by the Vite dev server in demo mode (demoApi.ts) and used as the backend of the
+// component tests and of the component catalogue (Storybook, in the browser), so it must not use
+// anything from Node. Never part of the built app. Everything is deterministic for a given start
+// time: the visual tests fix the clock.
+
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
@@ -16,7 +16,7 @@ function iso(ms: number): string {
 }
 
 /** All demo data, built relative to the moment the dev server started. */
-export function buildState(start: number) {
+function buildState(start: number) {
   let nextForecastId = 1;
   const tick = start - 3 * MIN;
   const chatReset = start + 3 * DAY + 7 * HOUR;
@@ -198,9 +198,9 @@ export function buildState(start: number) {
   };
 }
 
-export type State = ReturnType<typeof buildState>;
+type State = ReturnType<typeof buildState>;
 
-export function handle(state: State, method: string, path: string, query: URLSearchParams, body: Json): [number, unknown] | null {
+function handle(state: State, method: string, path: string, query: URLSearchParams, body: Json): [number, unknown] | null {
   const find = (id: string) => state.tasks.find((t) => t.id === id);
   let m: RegExpMatchArray | null;
   if (method === "GET") {
@@ -302,3 +302,11 @@ export function handle(state: State, method: string, path: string, query: URLSea
   return null;
 }
 
+/** One API call: the HTTP status and the body, or null when the demo backend has no such call. */
+export type DemoBackend = (method: string, path: string, query: URLSearchParams, body: Json) => [number, unknown] | null;
+
+/** A fresh demo backend, its data built relative to `start`. Each one has its own data. */
+export function createDemoBackend(start: number = Date.now()): DemoBackend {
+  const state = buildState(start);
+  return (method, path, query, body) => handle(state, method, path, query, body);
+}

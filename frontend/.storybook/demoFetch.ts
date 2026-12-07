@@ -1,13 +1,13 @@
 // Answers the dashboard's API calls inside the browser with the demo backend of
-// mock/demoData.ts, so stories need no server. Installed before any story module loads (the API
+// mock/demoBackend.ts, so stories need no server. Installed before any story module loads (the API
 // client keeps the fetch it finds when it is created).
-import { buildState, handle, type Json, type State } from "../mock/demoData.ts";
+import { createDemoBackend, type DemoBackend, type Json } from "../mock/demoBackend.ts";
 
-let state: State = buildState(Date.now());
+let backend: DemoBackend = createDemoBackend(Date.now());
 
 /** Starts every story from the same data, as it was at this moment. */
 export function resetDemoData(): void {
-  state = buildState(Date.now());
+  backend = createDemoBackend(Date.now());
 }
 
 const realFetch = globalThis.fetch.bind(globalThis);
@@ -25,7 +25,7 @@ async function demoFetch(input: RequestInfo | URL, init?: RequestInit): Promise<
   } catch {
     body = {};
   }
-  const answer = handle(state, request.method, url.pathname, url.searchParams, body);
+  const answer = backend(request.method, url.pathname, url.searchParams, body);
   if (answer == null) {
     return Response.json({ detail: `The demo backend has no ${request.method} ${url.pathname}` }, { status: 404 });
   }
