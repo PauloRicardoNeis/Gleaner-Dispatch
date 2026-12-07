@@ -20,18 +20,24 @@ built and what is left is in [docs/TODO.md](docs/TODO.md).
 
 ## Run it
 
-You need **Java 21** (a JDK, for example [Temurin 21](https://adoptium.net/temurin/releases/?version=21)).
+You need **Java 21** or newer (a JDK, for example [Temurin 21](https://adoptium.net/temurin/releases/?version=21)).
 For the web dashboard you also need **Node 22**, only at build time.
 
 ```bash
 cd backend
 ./gradlew build -PwithFrontend                           # Windows: gradlew.bat build -PwithFrontend
-java -jar build/libs/gleaner-dispatch-0.1.0-SNAPSHOT.jar
+cd ..
+./gleaner serve                                          # Windows: gleaner.cmd serve
 ```
+
+`gleaner serve` runs the built jar from `backend/` with the first Java 21 it finds
+(`GLEANER_JAVA_HOME`, `JAVA_HOME`, the `PATH`; on Windows also `%USERPROFILE%\.jdks` and the JDK
+folders under Program Files), skipping older ones. When `java` on your `PATH` is already 21,
+`java -jar build/libs/gleaner-dispatch-0.1.0-SNAPSHOT.jar` from `backend/` does the same.
 
 Then open:
 
-- http://localhost:8080/ for the dashboard (Usage, Forecast, Backlog, Runs, Settings)
+- http://localhost:8080/ for the dashboard (Today, Plans, Backlog, Runs, Settings)
 - http://localhost:8080/swagger-ui.html to see and try every API endpoint
 
 Without Node, leave out `-PwithFrontend`: the backend builds and runs the same, with the API and
@@ -39,6 +45,21 @@ the command line but no dashboard. Stop it with Ctrl+C. Data stays in `data/` (a
 transcripts, the outbox; not in Git). The API listens on 127.0.0.1 only, since there is no login.
 
 In IntelliJ IDEA: File → Open → pick the `backend` folder, then run `GleanerDispatchApplication`.
+
+### Keep it running
+
+The app only reads usage and spends leftover quota while it runs. To start it whenever you sign in,
+without a terminal window, use the scripts in `service/`: on Windows
+`service\windows\gleaner-service.cmd install`, on Linux a systemd user unit, on macOS a launchd
+agent. [docs/service.md](docs/service.md) explains them, where the log is, what happens while the
+computer sleeps, and how to update.
+
+### On Windows
+
+Everything works from PowerShell or `cmd`: use `gradlew.bat` for `./gradlew` and `gleaner.cmd` for
+`./gleaner`. Agents are started differently on Windows, and `claude`, `git` and `gh` are best
+installed as real programs (`.exe`) rather than `.cmd` files: see "On Windows" in
+[docs/runner.md](docs/runner.md).
 
 ## First steps on your computer
 
@@ -59,8 +80,10 @@ Nothing here has been checked against real accounts yet; these steps are that ch
 6. **Watch the dry run.** The Runs page and `./gleaner dispatch` show what the dispatcher would
    start and why it skips the rest.
 7. **Go live** when the dry run looks sensible: set `gleaner.dispatch.mode: live` in
-   `backend/src/main/resources/application.yaml` (or start with `--gleaner.dispatch.mode=live`).
-   `./gleaner pause` or the Pause button in the dashboard stops everything.
+   `backend/src/main/resources/application.yaml` and rebuild, or start with
+   `--gleaner.dispatch.mode=live`, or set the environment variable `GLEANER_DISPATCH_MODE=live`
+   (the way to do it when it starts at sign-in, see [docs/service.md](docs/service.md)).
+   `./gleaner pause` or "Pause all" in the dashboard's top bar stops everything.
 
 ## Command line
 
@@ -100,6 +123,7 @@ Tasks filed this way wait as `needs_review` until you approve them.
 | How the dispatcher picks tasks, dry run and live mode, pausing | [docs/dispatch.md](docs/dispatch.md) |
 | How agents are run and fenced in | [docs/runner.md](docs/runner.md) |
 | Every command of `./gleaner` | [docs/cli.md](docs/cli.md) |
+| Starting it at sign-in and keeping it running | [docs/service.md](docs/service.md) |
 | Working on the dashboard | [frontend/README.md](frontend/README.md) |
 
 Settings live in `backend/src/main/resources/application.yaml`, with a comment on each. The port,
@@ -126,6 +150,8 @@ frontend/        React + TypeScript web dashboard; API types generated from the 
 config/          hand-edited YAML: plans.yaml, routes.yaml, tasks/
 data/            SQLite file, transcripts, worktrees, outbox (not in Git)
 docs/            to-do list and one page per part
+service/         start at sign-in: Windows scripts, systemd and launchd templates
+gleaner, gleaner.cmd   the command line launchers
 ```
 
 Stack: Java 21, Spring Boot 4.1, SQLite through plain JDBC, Flyway for the schema, springdoc for
