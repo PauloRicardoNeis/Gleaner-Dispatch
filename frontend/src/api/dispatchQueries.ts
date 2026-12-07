@@ -45,12 +45,16 @@ export function usePauseChange() {
   });
 }
 
-/** GET /api/dispatch/decisions: the last 200 decisions, newest first. Loaded only when `enabled`. */
-export function useDecisionHistory(enabled: boolean) {
+/**
+ * GET /api/dispatch/decisions?runId=: the dispatcher decision that started this run, or undefined
+ * when none names it (see whyNow in lib/dispatch.ts). The answer never changes, so it is not reloaded.
+ */
+export function useRunDecision(runId: number | undefined) {
   return useQuery({
-    queryKey: ["dispatch", "decisions"],
-    queryFn: async () => unwrap(await api.GET("/api/dispatch/decisions", { params: { query: { limit: 200 } } })),
-    enabled,
+    queryKey: ["dispatch", "decisions", { runId }],
+    queryFn: async () => unwrap(await api.GET("/api/dispatch/decisions", { params: { query: { runId: runId ?? 0, limit: 1 } } }))[0] ?? null,
+    enabled: runId != null,
+    staleTime: Infinity,
   });
 }
 

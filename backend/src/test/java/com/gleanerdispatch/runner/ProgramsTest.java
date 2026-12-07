@@ -11,8 +11,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledOnOs;
-import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.gleanerdispatch.runner.fake.FakeGh;
@@ -88,10 +86,9 @@ class ProgramsTest {
         }
     }
 
-    /** The real thing: a program started on Windows gets every awkward argument back exactly. */
+    /** The real thing, on whatever system the tests run on: a started program gets every awkward argument back exactly. */
     @Test
-    @EnabledOnOs(OS.WINDOWS)
-    void aProgramStartedOnWindowsGetsEveryArgumentExactly() throws Exception {
+    void aStartedProgramGetsEveryArgumentExactly() throws Exception {
         Path received = temp.resolve("received");
         List<String> command = new ArrayList<>(JavaProgram.command(FakeGh.class, received.toString()));
         command.addAll(AWKWARD);

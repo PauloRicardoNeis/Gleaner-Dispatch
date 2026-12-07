@@ -145,6 +145,21 @@ public class TaskRepository {
         return changed == 1;
     }
 
+    /**
+     * Holds a task that is not running against being started, until the caller's transaction
+     * ends. The statement changes nothing visible; what matters is that it writes. SQLite lets
+     * one transaction write at a time, so a {@link #changeStatus} to {@code running} from
+     * elsewhere waits until this transaction is over.
+     *
+     * @return false when the task does not exist or is running now
+     */
+    public boolean holdUnlessRunning(String id) {
+        int held = jdbc.sql("UPDATE task SET updated_at = updated_at WHERE id = :id AND status <> 'running'")
+                .param("id", id)
+                .update();
+        return held == 1;
+    }
+
     /** Sets the status no matter what it was. Used by the YAML sync (removed, and back again). */
     public void setStatus(String id, TaskStatus status, Instant now) {
         jdbc.sql("UPDATE task SET status = :status, updated_at = :now WHERE id = :id")

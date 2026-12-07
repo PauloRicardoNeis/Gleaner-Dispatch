@@ -181,6 +181,42 @@ class TaskCommandsTest {
     }
 
     @Test
+    void editTaskPatchesOnlyWhatWasTypedAndClearsOnRequest() {
+        backend.on("PATCH /api/tasks/tests-billing", TASK.formatted("READY"));
+
+        FakeBackend.Result result = backend.run("edit-task", "tests-billing", "--title", "New title", "--base-branch", "develop",
+                "--max-minutes", "50", "--disable", "--no-review", "--clear", "deadline, cost,route");
+
+        assertThat(result.err()).isEmpty();
+        assertThat(result.exitCode()).isZero();
+        FakeBackend.Request request = backend.onlyRequest();
+        assertThat(request.method()).isEqualTo("PATCH");
+        assertThat(request.target()).isEqualTo("/api/tasks/tests-billing");
+        assertThat(ApiClient.parse(request.body())).isEqualTo(ApiClient.parse("""
+                {"title": "New title", "workspace": {"baseBranch": "develop"},
+                 "estimate": {"maxMinutes": 50, "costPercent": null}, "enabled": false, "needsReview": false,
+                 "deadline": null, "routeId": null}
+                """));
+        assertThat(result.out()).isEqualTo("Changed task tests-billing.\n");
+    }
+
+    @Test
+    void editTaskNeedsSomethingToChange() {
+        FakeBackend.Result nothing = backend.run("edit-task", "tests-billing");
+        assertThat(nothing.exitCode()).isEqualTo(2);
+        assertThat(nothing.err()).contains("edit-task needs at least one option");
+
+        FakeBackend.Result both = backend.run("edit-task", "tests-billing", "--enable", "--disable");
+        assertThat(both.exitCode()).isEqualTo(2);
+        assertThat(both.err()).contains("--enable or --disable, not both");
+
+        FakeBackend.Result unknown = backend.run("edit-task", "tests-billing", "--clear", "title");
+        assertThat(unknown.exitCode()).isEqualTo(2);
+        assertThat(unknown.err()).contains("--clear takes rank, base-branch");
+        assertThat(backend.requests()).isEmpty();
+    }
+
+    @Test
     void rankPatchesTheTask() {
         backend.on("PATCH /api/tasks/tests-billing", TASK.formatted("READY").replace("\"rank\": 20", "\"rank\": 5"));
 

@@ -19,6 +19,13 @@ export type Forecast = components["schemas"]["Forecast"];
 export type Plan = components["schemas"]["Plan"];
 export type Task = components["schemas"]["Task"];
 export type TaskRequest = components["schemas"]["TaskRequest"];
+export type TaskChanges = components["schemas"]["TaskChanges"];
+/**
+ * The body of PATCH /api/tasks/{id} as it is really sent. openapi-typescript drops the "or null"
+ * of a field that holds an object, so the workspace is widened here: a task that stops being a
+ * code task sends `workspace: null`.
+ */
+export type TaskEdit = Omit<TaskChanges, "workspace"> & { workspace?: TaskChanges["workspace"] | null };
 export type Route = components["schemas"]["Route"];
 export type SourceStatus = components["schemas"]["SourceStatus"];
 export type Executor = components["schemas"]["Executor"];

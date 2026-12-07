@@ -125,14 +125,14 @@ class RunnerTest {
     void aJobForAToolWithoutAnExecutorFailsCleanly() {
         runner = runnerWithFakeClaude();
         RunJob job = new RunJob(3, "my-task", "Title", TaskKind.CODE, "prompt", repo.toString(), "main", Delivery.BRANCH,
-                "gleaner/my-task-3", Duration.ofMinutes(5), "codex-local", ExecutorType.CODEX, null,
+                "gleaner/my-task-3", Duration.ofMinutes(5), "codex-cloud", ExecutorType.CODEX_CLOUD, null,
                 runner.pathsFor(3, "my-task"));
 
         runner.submit(job, recorder);
 
         RunResult result = recorder.await(3);
         assertThat(result.status()).isEqualTo(RunStatus.FAILED);
-        assertThat(result.message()).isEqualTo("no executor for type CODEX yet");
+        assertThat(result.message()).isEqualTo("no executor for type CODEX_CLOUD yet");
     }
 
     @Test
@@ -197,7 +197,7 @@ class RunnerTest {
     private static RunnerProperties properties(int workers) {
         RunnerProperties defaults = RunnerFixtures.properties(List.of("claude"), List.of("gh"), List.of());
         return new RunnerProperties(workers, defaults.killGrace(), defaults.gitCommand(), defaults.ghCommand(),
-                defaults.toolTimeout(), defaults.claudeCode());
+                defaults.toolTimeout(), defaults.envPassthrough(), defaults.claudeCode(), defaults.codex());
     }
 
     private RunJob codeJob(long runId, String prompt, Duration timeout) {

@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,6 +27,11 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+
+import com.gleanerdispatch.backlog.BacklogService;
+import com.gleanerdispatch.backlog.NewTask;
+import com.gleanerdispatch.backlog.Task;
+import com.gleanerdispatch.backlog.TaskStatus;
 
 /**
  * The task endpoints. The tests share one copy of the test config folder and one database,
@@ -46,6 +52,9 @@ class TaskApiTest {
 
     @Autowired
     MockMvc mvc;
+
+    @Autowired
+    BacklogService backlog;
 
     @Test
     void listsTasksFromYamlWithFilters() throws Exception {
@@ -215,11 +224,284 @@ class TaskApiTest {
                 .andExpect(jsonPath("$.rank").value(12));
         assertThat(Files.readString(CONFIG_DIR.resolve("tasks/coverage-analysis.yaml"))).endsWith("\nrank: 12\n");
 
-        mvc.perform(patch("/api/tasks/tests-billing-module").contentType(MediaType.APPLICATION_JSON).content("{}"))
-                .andExpect(status().isBadRequest());
+        // An empty patch changes nothing.
+        String before = Files.readString(CONFIG_DIR.resolve("tasks/tests-billing-module.yaml"));
+        patchTask("tests-billing-module", "{}").andExpect(status().isOk()).andExpect(jsonPath("$.rank").value(3));
+        assertThat(Files.readString(CONFIG_DIR.resolve("tasks/tests-billing-module.yaml"))).isEqualTo(before);
         mvc.perform(patch("/api/tasks/nope").contentType(MediaType.APPLICATION_JSON).content("""
                 {"rank": 1}
                 """)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void editingATaskRewritesItsFileAndSurvivesTheNextSync() throws Exception {
+        postTask("""
+                {"id": "edit-me", "title": "First title", "kind": "code", "rank": 40, "prompt": "Do the first thing.",
+                 "workspace": {"repo": "~/code/my-app"}, "estimate": {"costPercent": 4}, "deadline": "2026-12-20T18:00:00Z",
+                 "needsReview": false}
+                """).andExpect(status().isCreated());
+
+        patchTask("edit-me", """
+                {"title": "Second title", "tier": "scheduled", "prompt": "Do the second thing.\\nCarefully.",
+                 "workspace": {"baseBranch": "develop"}, "delivery": "pull_request", "estimate": {"maxMinutes": 50},
+                 "routeId": "chat-default", "enabled": false}
+                """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Second title"))
+                .andExpect(jsonPath("$.tier").value("SCHEDULED"))
+                .andExpect(jsonPath("$.prompt").value("Do the second thing.\nCarefully."))
+                .andExpect(jsonPath("$.workspace.repo").value("~/code/my-app"))
+                .andExpect(jsonPath("$.workspace.baseBranch").value("develop"))
+                .andExpect(jsonPath("$.delivery").value("PULL_REQUEST"))
+                .andExpect(jsonPath("$.estimate.costPercent").value(4.0))
+                .andExpect(jsonPath("$.estimate.maxMinutes").value(50))
+                .andExpect(jsonPath("$.routeId").value("chat-default"))
+                .andExpect(jsonPath("$.enabled").value(false))
+                // Untouched fields and the runtime state stay.
+                .andExpect(jsonPath("$.rank").value(40))
+                .andExpect(jsonPath("$.deadline").value("2026-12-20T18:00:00Z"))
+                .andExpect(jsonPath("$.status").value("READY"))
+                .andExpect(jsonPath("$.source").value("API"));
+
+        String file = Files.readString(CONFIG_DIR.resolve("tasks/edit-me.yaml"));
+        assertThat(file).contains("title: Second title")
+                .contains("prompt: |\n  Do the second thing.\n  Carefully.\n")
+                .contains("base_branch: develop")
+                .contains("enabled: false")
+                .contains("source: api");
+
+        // null takes a field back to its default; the file is what the next sync reads.
+        patchTask("edit-me", """
+                {"deadline": null, "routeId": null, "enabled": null, "estimate": {"maxMinutes": null}}
+                """)
+                .andExpect(jsonPath("$.deadline").doesNotExist())
+                .andExpect(jsonPath("$.routeId").value("code-default"))
+                .andExpect(jsonPath("$.enabled").value(true))
+                .andExpect(jsonPath("$.estimate.maxMinutes").value(30));
+        backlog.sync();
+        mvc.perform(get("/api/tasks/edit-me"))
+                .andExpect(jsonPath("$.title").value("Second title"))
+                .andExpect(jsonPath("$.deadline").doesNotExist())
+                .andExpect(jsonPath("$.workspace.baseBranch").value("develop"));
+    }
+
+    @Test
+    void editingAHandWrittenFileKeepsItsSourceAndARankChangeKeepsItsComments() throws Exception {
+        Path file = CONFIG_DIR.resolve("tasks/hand-written.yml");
+        Files.writeString(file, """
+                # Written by hand.
+                title: Tidy the docs
+                kind: chat
+                rank: 7   # early
+                prompt: Tidy the docs folder.
+                """);
+        backlog.sync();
+
+        patchTask("hand-written", """
+                {"rank": 8}
+                """).andExpect(jsonPath("$.rank").value(8));
+        assertThat(Files.readString(file)).startsWith("# Written by hand.").contains("rank: 8   # early");
+
+        patchTask("hand-written", """
+                {"every": "7d", "tier": "evergreen", "spawn": {"tier": "backlog", "needsReview": true}}
+                """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.every").value("PT168H"))
+                .andExpect(jsonPath("$.spawn.tier").value("BACKLOG"))
+                .andExpect(jsonPath("$.source").value("YAML"))
+                .andExpect(jsonPath("$.file").value("hand-written.yml"));
+        assertThat(Files.readString(file)).doesNotContain("# Written by hand.")
+                .contains("id: hand-written")
+                .contains("every: 7d")
+                .contains("needs_review: false")
+                .contains("source: yaml");
+    }
+
+    @Test
+    void anEditStartsFromWhatTheFileSaysNow() throws Exception {
+        Path file = CONFIG_DIR.resolve("tasks/edited-by-hand.yaml");
+        Files.writeString(file, """
+                title: Old title
+                kind: chat
+                rank: 7
+                prompt: Old prompt.
+                needs_review: false
+                """);
+        backlog.sync();
+
+        // The owner changes the file by hand, and no sync has run since.
+        Files.writeString(file, """
+                # Changed by hand.
+                title: Title from the hand edit
+                kind: chat
+                rank: 7   # early
+                prompt: Prompt from the hand edit.
+                needs_review: false
+                """);
+        patchTask("edited-by-hand", """
+                {"rank": 3}
+                """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rank").value(3))
+                .andExpect(jsonPath("$.title").value("Title from the hand edit"));
+        // A rank-only change still touches only the rank line, comments included.
+        assertThat(Files.readString(file)).isEqualTo("""
+                # Changed by hand.
+                title: Title from the hand edit
+                kind: chat
+                rank: 3   # early
+                prompt: Prompt from the hand edit.
+                needs_review: false
+                """);
+
+        Files.writeString(file, Files.readString(file).replace("Prompt from the hand edit.", "Second hand edit."));
+        patchTask("edited-by-hand", """
+                {"enabled": false}
+                """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enabled").value(false))
+                .andExpect(jsonPath("$.prompt").value("Second hand edit."))
+                .andExpect(jsonPath("$.title").value("Title from the hand edit"));
+        assertThat(Files.readString(file)).contains("prompt: Second hand edit.").contains("enabled: false");
+    }
+
+    @Test
+    void aFileWithAMistakeIsNotOverwritten() throws Exception {
+        postTask("""
+                {"id": "broken-file", "title": "Broken", "kind": "chat", "prompt": "Hi.", "needsReview": false}
+                """).andExpect(status().isCreated());
+        Path file = CONFIG_DIR.resolve("tasks/broken-file.yaml");
+        String broken = Files.readString(file).replace("kind: chat", "kind: poem");
+        Files.writeString(file, broken);
+
+        patchTask("broken-file", """
+                {"title": "Fixed through the API"}
+                """)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(containsString("Fix the file first")));
+        patchTask("broken-file", """
+                {"rank": 1}
+                """).andExpect(status().isConflict());
+        assertThat(Files.readString(file)).isEqualTo(broken);
+        // No temporary file is left behind either.
+        try (var files = Files.list(CONFIG_DIR.resolve("tasks"))) {
+            assertThat(files.map(f -> f.getFileName().toString())).noneMatch(name -> name.endsWith(".tmp"));
+        }
+    }
+
+    @Test
+    void aPartialSpawnKeepsTheOtherSpawnSettings() throws Exception {
+        postTask("""
+                {"id": "spawning-template", "title": "Find work", "kind": "chat", "tier": "evergreen", "every": "7d",
+                 "prompt": "Look for work.", "needsReview": false,
+                 "spawn": {"tier": "scheduled", "routeId": "chat-default", "needsReview": true}}
+                """).andExpect(status().isCreated());
+
+        patchTask("spawning-template", """
+                {"spawn": {"needsReview": false}}
+                """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.spawn.tier").value("SCHEDULED"))
+                .andExpect(jsonPath("$.spawn.routeId").value("chat-default"))
+                .andExpect(jsonPath("$.spawn.needsReview").value(false));
+    }
+
+    /**
+     * A run cannot start between the "not running" check of an edit and its write: the start
+     * waits until the edit is in, and then sees the new definition.
+     */
+    @Test
+    void aRunThatStartsDuringAnEditWaitsForIt() throws Exception {
+        postTask("""
+                {"id": "edit-then-run", "title": "Before", "kind": "chat", "prompt": "Hi.", "needsReview": false}
+                """).andExpect(status().isCreated());
+
+        AtomicReference<Task> started = new AtomicReference<>();
+        Thread runStart = new Thread(() -> started.set(backlog.markRunning("edit-then-run")));
+        backlog.update("edit-then-run", current -> {
+            runStart.start();
+            try {
+                runStart.join(300);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            assertThat(runStart.isAlive()).as("the run start waits for the edit").isTrue();
+            return new NewTask(null, "After", current.tier(), current.rank(), current.kind(), current.prompt(), null,
+                    null, null, null, null, null, null, null, false, null, null, null);
+        });
+        runStart.join(10_000);
+
+        assertThat(started.get().status()).isEqualTo(TaskStatus.RUNNING);
+        assertThat(started.get().title()).isEqualTo("After");
+        backlog.markInterrupted("edit-then-run");
+    }
+
+    @Test
+    void rejectsEditsThatAreNotAllowed() throws Exception {
+        postTask("""
+                {"id": "locked", "title": "Locked", "kind": "chat", "prompt": "Hi.", "needsReview": false}
+                """).andExpect(status().isCreated());
+        String before = Files.readString(CONFIG_DIR.resolve("tasks/locked.yaml"));
+
+        patchTask("locked", """
+                {"id": "other"}
+                """)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(containsString("id cannot be changed")));
+        patchTask("locked", """
+                {"parentTaskId": "coverage-analysis"}
+                """)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(containsString("parentTaskId cannot be changed")));
+        patchTask("locked", """
+                {"titel": "Typo"}
+                """)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(containsString("titel")));
+        patchTask("locked", """
+                {"source": "yaml"}
+                """)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(containsString("source")));
+        patchTask("locked", """
+                {"kind": "poem"}
+                """)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(containsString("kind must be one of code, chat, asset")));
+        patchTask("locked", """
+                {"kind": "code"}
+                """)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(containsString("workspace.repo is required")));
+        patchTask("locked", """
+                {"routeId": "nope"}
+                """)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(containsString("route 'nope' is not in routes.yaml")));
+        patchTask("locked", """
+                {"every": "7d"}
+                """)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(containsString("every is only for tier evergreen")));
+        patchTask("locked", "[1, 2]").andExpect(status().isBadRequest());
+        assertThat(Files.readString(CONFIG_DIR.resolve("tasks/locked.yaml"))).isEqualTo(before);
+
+        backlog.markRunning("locked");
+        patchTask("locked", """
+                {"title": "Changed while running"}
+                """)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(containsString("while it runs")));
+        backlog.markInterrupted("locked");
+
+        Files.delete(CONFIG_DIR.resolve("tasks/locked.yaml"));
+        backlog.sync();
+        patchTask("locked", """
+                {"title": "Changed after removal"}
+                """)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(containsString("has no file")));
+        patchTask("nope", "{}").andExpect(status().isNotFound());
     }
 
     /** Requests that fail validation get a problem detail whose {@code detail} names the field. */
@@ -238,9 +520,11 @@ class TaskApiTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail")
                         .value("prompt must not be blank; title must not be blank; workspace.repo must not be blank"));
-        mvc.perform(patch("/api/tasks/tests-billing-module").contentType(MediaType.APPLICATION_JSON).content("{}"))
+        patchTask("tests-billing-module", """
+                {"title": " ", "workspace": {"repo": ""}}
+                """)
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail").value("rank is required"));
+                .andExpect(jsonPath("$.detail").value("title must not be blank; workspace.repo must not be blank"));
         postTask("this is not JSON")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value(containsString("The request body could not be read as JSON")));
@@ -279,6 +563,10 @@ class TaskApiTest {
                 .andExpect(jsonPath("$[0].type").value("CLAUDE_CODE"))
                 .andExpect(jsonPath("$[0].skills[1]").value("chat"))
                 .andExpect(jsonPath("$[1].model").value("gpt-test"));
+    }
+
+    private ResultActions patchTask(String id, String json) throws Exception {
+        return mvc.perform(patch("/api/tasks/" + id).contentType(MediaType.APPLICATION_JSON).content(json));
     }
 
     private ResultActions postTask(String json) throws Exception {

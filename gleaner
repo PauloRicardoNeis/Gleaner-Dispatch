@@ -28,8 +28,33 @@ if [ -z "$jar" ]; then
     exit 1
 fi
 
-if ! command -v java >/dev/null 2>&1; then
-    echo "gleaner: Java was not found. Install a Java 21 JDK and try again." >&2
+# Java 21 or newer, in the same order as service/windows/find-java.ps1 on Windows: GLEANER_JAVA_HOME,
+# JAVA_HOME, the PATH, ~/.jdks (JDKs downloaded by IntelliJ IDEA and Gradle), and on macOS
+# /usr/libexec/java_home.
+java_major() {
+    "$1" -version 2>&1 | sed -n 's/.*version "\([0-9][0-9]*\).*/\1/p' | head -n 1
+}
+java=""
+seen=""
+for candidate in \
+    "${GLEANER_JAVA_HOME:+$GLEANER_JAVA_HOME/bin/java}" \
+    "${JAVA_HOME:+$JAVA_HOME/bin/java}" \
+    "$(command -v java 2>/dev/null)" \
+    "$HOME"/.jdks/*/bin/java "$HOME"/.jdks/*/Contents/Home/bin/java \
+    "$( [ -x /usr/libexec/java_home ] && home=$(/usr/libexec/java_home -v 21+ 2>/dev/null) && echo "$home/bin/java")"; do
+    [ -n "$candidate" ] && [ -x "$candidate" ] || continue
+    major=$(java_major "$candidate")
+    if [ "${major:-0}" -ge 21 ]; then
+        java="$candidate"
+        break
+    fi
+    seen="$seen
+  $candidate is Java ${major:-of unknown version}"
+done
+
+if [ -z "$java" ]; then
+    echo "gleaner: no Java 21 or newer was found.${seen:+ Found only:$seen}" >&2
+    echo "Install a Java 21 JDK, or set GLEANER_JAVA_HOME to the folder of one." >&2
     exit 1
 fi
 
@@ -38,4 +63,4 @@ if [ $# -eq 0 ] || [ "$1" = "serve" ]; then
     cd "$root/backend" || exit 1
 fi
 
-exec java -jar "$jar" "$@"
+exec "$java" -jar "$jar" "$@"

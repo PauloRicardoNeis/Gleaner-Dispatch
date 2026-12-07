@@ -32,7 +32,7 @@ public class RunnerRunLauncher implements RunLauncher {
     }
 
     @Override
-    public void launch(Task task, Executor executor) {
-        runs.start(task, executor);
+    public long launch(Task task, Executor executor) {
+        return runs.start(task, executor).id();
     }
 }

@@ -16,12 +16,14 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -50,10 +52,16 @@ import com.gleanerdispatch.dispatch.EstimateService;
 import com.gleanerdispatch.dispatch.PauseService;
 import com.gleanerdispatch.dispatch.Run;
 import com.gleanerdispatch.dispatch.RunService;
+import com.gleanerdispatch.dispatch.RunTrigger;
 import com.gleanerdispatch.dispatch.TaskEstimate;
+import com.gleanerdispatch.runner.RunJob;
+import com.gleanerdispatch.runner.RunListener;
 import com.gleanerdispatch.runner.RunStatus;
+import com.gleanerdispatch.runner.Runner;
 import com.gleanerdispatch.runner.RunnerFixtures;
+import com.gleanerdispatch.runner.RunnerProperties;
 import com.gleanerdispatch.runner.collectors.UsageCollector;
+import com.gleanerdispatch.runner.executors.AgentExecutor;
 import com.gleanerdispatch.scheduler.MainLoop;
 import com.gleanerdispatch.store.EventRepository;
 import com.gleanerdispatch.store.RunRepository;
@@ -127,8 +135,34 @@ class LiveDispatchRunsTest {
         }
     }
 
+    /** The real runner, except that it turns the next job away when told to, as a runner that is shutting down does. */
+    static class RejectingRunner extends Runner {
+
+        volatile boolean rejectNext;
+
+        RejectingRunner(List<AgentExecutor> executors, RunnerProperties properties, String dataDir) {
+            super(executors, properties, dataDir);
+        }
+
+        @Override
+        public void submit(RunJob job, RunListener listener) {
+            if (rejectNext) {
+                rejectNext = false;
+                throw new RejectedExecutionException("the runner is shutting down");
+            }
+            super.submit(job, listener);
+        }
+    }
+
     @TestConfiguration
     static class Beans {
+
+        @Bean
+        @Primary
+        RejectingRunner rejectingRunner(List<AgentExecutor> executors, RunnerProperties properties,
+                @Value("${gleaner.data-dir}") String dataDir) {
+            return new RejectingRunner(executors, properties, dataDir);
+        }
 
         @Bean
         @Primary
@@ -176,6 +210,9 @@ class LiveDispatchRunsTest {
     TestClock clock;
 
     @Autowired
+    RejectingRunner runner;
+
+    @Autowired
     MockMvc mvc;
 
     /** Task files written by an earlier test (and the two from the shared test config) must not be dispatched here. */
@@ -214,6 +251,13 @@ class LiveDispatchRunsTest {
         Run started = runs.recent(10).get(0);
         assertThat(runs.recent(10)).hasSize(1);
         assertThat(started.taskId()).isEqualTo("write-tests");
+        assertThat(started.trigger()).isEqualTo(RunTrigger.DISPATCHED);
+        // The decision names the run it started; the skipped one names none.
+        assertThat(first.get(0).runId()).isEqualTo(started.id());
+        assertThat(first.get(1).runId()).isNull();
+        assertThat(dispatch.decisions(null, started.id(), 10)).singleElement()
+                .satisfies(decision -> assertThat(decision.taskId()).isEqualTo("write-tests"));
+        assertThat(dispatch.decisions(null, started.id() + 1000, 10)).isEmpty();
         assertThat(started.estimatePercent()).isEqualTo(6.0);
         assertThat(started.costWindowId()).isEqualTo(FIVE_HOUR);
         assertThat(eventsOfType("run_started")).singleElement().asString().endsWith(", dispatched");
@@ -244,6 +288,26 @@ class LiveDispatchRunsTest {
         assertThat(second.status()).as(second.message()).isEqualTo(RunStatus.SUCCEEDED);
         assertThat(second.actualCostPercent()).isEqualTo(3.0);
         assertThat(runs.recent(10)).hasSize(2);
+    }
+
+    @Test
+    void aJobTheRunnerTurnsAwayStillLeavesADecisionThatNamesItsRun() {
+        DispatchTestData.recordHistory(usage);
+        codeTask("turned-away", "Add a file.", 10, 6.0);
+        collector.on = true;
+        runner.rejectNext = true;
+
+        mainLoop.tick();
+
+        Run failed = runs.recent(1).get(0);
+        assertThat(failed.taskId()).isEqualTo("turned-away");
+        assertThat(failed.status()).isEqualTo(RunStatus.FAILED);
+        assertThat(failed.message()).contains("The runner did not accept the job");
+        assertThat(dispatch.latestDecisions()).singleElement().satisfies(decision -> {
+            assertThat(decision.decision()).isEqualTo(DispatchOutcome.LAUNCHED);
+            assertThat(decision.runId()).isEqualTo(failed.id());
+        });
+        assertThat(backlog.get("turned-away").status()).isEqualTo(TaskStatus.FAILED);
     }
 
     @Test
@@ -351,10 +415,10 @@ class LiveDispatchRunsTest {
     void estimatesAreBlendedWithWhatPastRunsReallyCost() throws Exception {
         DispatchTestData.recordHistory(usage);
         Task template = backlog.create(new NewTask("digest", "Daily digest", Tier.EVERGREEN, null, TaskKind.CHAT, "Summarise.",
-                null, null, 5.0, null, null, null, Duration.ofDays(1), null, false, null, null));
+                null, null, 5.0, null, null, null, Duration.ofDays(1), null, false, null, null, null));
         Task next = codeTask("next-one", "Add a file.", 10, 6.0);
         Task note = backlog.create(new NewTask("note", "A note", Tier.BACKLOG, 90, TaskKind.CHAT, "Write a note.", null, null,
-                8.0, null, null, null, null, null, false, null, null));
+                8.0, null, null, null, null, null, false, null, null, null));
 
         // Two measured runs of other one-off code tasks are not enough yet.
         pastRun(doneCodeTask("past-1"), RunStatus.SUCCEEDED, 1.0);
@@ -417,13 +481,20 @@ class LiveDispatchRunsTest {
         Run run = awaitEnd(runs.recent(1).get(0).id());
         assertThat(run.taskId()).isEqualTo("next-one");
         assertThat(run.estimatePercent()).isEqualTo(4.0);
+
+        // The dashboard asks for the decision behind a run by the run's id.
+        mvc.perform(get("/api/dispatch/decisions").param("runId", String.valueOf(run.id())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].runId").value((int) run.id()))
+                .andExpect(jsonPath("$[0].reason").value(decision.reason()));
     }
 
     @Test
     void aTemplateIsToldTheYamlFormatAndItsAnswerBecomesTasksThatWaitForReview() throws Exception {
         Task template = backlog.create(new NewTask("find-work", "Find work", Tier.EVERGREEN, null, TaskKind.CHAT,
                 "Look for gaps. FAKE_SPAWN", null, null, null, null, null, null, Duration.ofDays(7),
-                new Task.Spawn(Tier.BACKLOG, "chat-default", true), false, null, null));
+                new Task.Spawn(Tier.BACKLOG, "chat-default", true), false, null, null, null));
 
         Run run = awaitEnd(runs.start(template, executor("claude-code-local")).id());
 
@@ -473,7 +544,7 @@ class LiveDispatchRunsTest {
     @Test
     void oneRunFilesNoMoreTasksThanTheLimit() {
         Task template = backlog.create(new NewTask("find-more", "Find more", Tier.EVERGREEN, null, TaskKind.CHAT, "Look.",
-                null, null, null, null, null, null, Duration.ofDays(7), new Task.Spawn(Tier.SCHEDULED, null, false), false,
+                null, null, null, null, null, null, Duration.ofDays(7), new Task.Spawn(Tier.SCHEDULED, null, false), false, null,
                 null, null));
         String answer = """
                 - {title: Capped one, kind: chat, prompt: Do one.}
@@ -508,7 +579,7 @@ class LiveDispatchRunsTest {
     /** A code task on the test repository that is ready at once. */
     private Task codeTask(String id, String prompt, int rank, double costPercent) {
         return backlog.create(new NewTask(id, "Task " + id, Tier.BACKLOG, rank, TaskKind.CODE, prompt,
-                new Task.Workspace(REPO.toString(), "main"), Delivery.BRANCH, costPercent, null, null, null, null, null, false,
+                new Task.Workspace(REPO.toString(), "main"), Delivery.BRANCH, costPercent, null, null, null, null, null, false, null,
                 null, null));
     }
 
@@ -522,7 +593,7 @@ class LiveDispatchRunsTest {
     /** A finished run in the run table, with the cost it measured (or null for "not measured"). */
     private void pastRun(Task task, RunStatus status, Double actualCostPercent) {
         long id = runRepository.insert(task.id(), "claude-code-local", "test-plan", NOW.minus(Duration.ofDays(2)), List.of(),
-                task.prompt(), task.estimate().costPercent(), FIVE_HOUR);
+                task.prompt(), task.estimate().costPercent(), FIVE_HOUR, RunTrigger.DISPATCHED);
         runRepository.finish(id, status, NOW.minus(Duration.ofDays(2)).plusSeconds(600), List.of(), "A past run.", null, null, 0,
                 actualCostPercent);
     }
