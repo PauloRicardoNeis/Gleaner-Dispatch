@@ -91,8 +91,34 @@ fn post(port: u16, path: &str, client: &str) -> bool {
     sent.is_ok() && stream.read_to_string(&mut answer).is_ok() && answer.starts_with("HTTP/1.1 200")
 }
 
+/// A program a test started. Killed when the test ends, also when it fails, so a failed test
+/// does not leave a copy of the app behind for the next one to hand its start to.
+struct Started(Child);
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        if let Ok(None) = self.0.try_wait() {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+}
+
+/// What the app and the backend wrote, for a failure message.
+fn logs(home: &Path) -> String {
+    let backend = std::fs::read_to_string(home.join("data").join("logs").join("backend.log"))
+        .unwrap_or_default();
+    let tail: Vec<&str> = backend.lines().rev().take(40).collect();
+    let tail: Vec<&str> = tail.into_iter().rev().collect();
+    format!(
+        "--- desktop.log:\n{}\n--- end of backend.log:\n{}",
+        desktop_log(home),
+        tail.join("\n")
+    )
+}
+
 /// The backend's process id, once a Gleaner Dispatch answers on the port.
-fn wait_for_gleaner(port: u16, limit: Duration) -> u32 {
+fn wait_for_gleaner(home: &Path, port: u16, limit: Duration) -> u32 {
     let deadline = Instant::now() + limit;
     loop {
         if let Some(body) = get(port, "/api/status") {
@@ -102,7 +128,8 @@ fn wait_for_gleaner(port: u16, limit: Duration) -> u32 {
         }
         assert!(
             Instant::now() < deadline,
-            "nothing answered on port {port} within {limit:?}"
+            "nothing answered on port {port} within {limit:?}\n{}",
+            logs(home)
         );
         std::thread::sleep(Duration::from_millis(500));
     }
@@ -169,8 +196,8 @@ fn alive(pid: u32) -> bool {
 fn tells_about_a_pause_made_elsewhere_once() {
     let home = home_folder("notify");
     let port = free_port();
-    let mut app = app_command(home.path(), port).spawn().unwrap();
-    let backend = wait_for_gleaner(port, Duration::from_secs(180));
+    let mut app = Started(app_command(home.path(), port).spawn().unwrap());
+    let backend = wait_for_gleaner(home.path(), port, Duration::from_secs(180));
     wait_for_log(home.path(), "following the event log");
 
     assert!(post(port, "/api/dispatch/pause", "desktop"));
@@ -179,11 +206,11 @@ fn tells_about_a_pause_made_elsewhere_once() {
     wait_for_log(home.path(), "notification: Dispatch paused");
     assert!(post(port, "/api/dispatch/resume", "dashboard"));
     wait_for_log(home.path(), "notification: Dispatch resumed");
-    quit(home.path(), port, &mut app);
+    quit(home.path(), port, &mut app.0);
     wait_until_gone(backend, "the backend");
 
-    let mut app = app_command(home.path(), port).spawn().unwrap();
-    let backend = wait_for_gleaner(port, Duration::from_secs(180));
+    let mut app = Started(app_command(home.path(), port).spawn().unwrap());
+    let backend = wait_for_gleaner(home.path(), port, Duration::from_secs(180));
     // The second start's first read of the event log, plus one more.
     let deadline = Instant::now() + Duration::from_secs(60);
     while desktop_log(home.path())
@@ -206,7 +233,7 @@ fn tells_about_a_pause_made_elsewhere_once() {
         1,
         "{log}"
     );
-    quit(home.path(), port, &mut app);
+    quit(home.path(), port, &mut app.0);
     wait_until_gone(backend, "the backend");
     assert_eq!(leftovers(home.path()), Vec::<String>::new());
 }
@@ -259,16 +286,16 @@ fn home_folder(name: &str) -> tempfile::TempDir {
 fn starts_its_own_backend_and_quit_leaves_nothing() {
     let home = home_folder("start");
     let port = free_port();
-    let mut app = app_command(home.path(), port).spawn().unwrap();
+    let mut app = Started(app_command(home.path(), port).spawn().unwrap());
 
-    let backend = wait_for_gleaner(port, Duration::from_secs(180));
+    let backend = wait_for_gleaner(home.path(), port, Duration::from_secs(180));
     assert!(
         home.path().join("config").join("plans.yaml").is_file(),
         "the default config was not copied"
     );
     wait_for_log(home.path(), &format!("backend: Running {{ port: {port} }}"));
 
-    quit(home.path(), port, &mut app);
+    quit(home.path(), port, &mut app.0);
 
     wait_until_gone(backend, "the backend");
     assert!(
@@ -292,36 +319,41 @@ fn attaches_to_a_backend_started_by_hand_and_never_stops_it() {
         .join(if cfg!(windows) { "java.exe" } else { "java" });
     std::fs::create_dir_all(home.path().join("config")).unwrap();
     copy_dir(&resources().join("config"), &home.path().join("config"));
-    let mut by_hand = Command::new(java)
-        .arg("-jar")
-        .arg(resources().join("backend").join("gleaner-dispatch.jar"))
-        .current_dir(home.path())
-        .env("GLEANER_HOME", home.path())
-        .env("GLEANER_PORT", port.to_string())
-        .env("GLEANER_COLLECTORS_CLAUDE_ENABLED", "false")
-        .env("GLEANER_COLLECTORS_CODEX_ENABLED", "false")
-        .env_remove("JAVA_TOOL_OPTIONS")
-        .env_remove("_JAVA_OPTIONS")
-        // The home's name has accents; see backend::utf8_locale_fix for why Linux needs this.
-        .envs(gleaner_desktop::backend::utf8_locale_fix(|n| {
-            std::env::var(n).ok()
-        }))
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    let pid = wait_for_gleaner(port, Duration::from_secs(180));
-    assert_eq!(pid, by_hand.id());
+    let mut by_hand = Started(
+        Command::new(java)
+            .arg("-jar")
+            .arg(resources().join("backend").join("gleaner-dispatch.jar"))
+            .current_dir(home.path())
+            .env("GLEANER_HOME", home.path())
+            .env("GLEANER_PORT", port.to_string())
+            .env("GLEANER_COLLECTORS_CLAUDE_ENABLED", "false")
+            .env("GLEANER_COLLECTORS_CODEX_ENABLED", "false")
+            .env_remove("JAVA_TOOL_OPTIONS")
+            .env_remove("_JAVA_OPTIONS")
+            // The home's name has accents; see backend::utf8_locale_fix for why Linux needs this.
+            .envs(gleaner_desktop::backend::utf8_locale_fix(|n| {
+                std::env::var(n).ok()
+            }))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let pid = wait_for_gleaner(home.path(), port, Duration::from_secs(180));
+    assert_eq!(pid, by_hand.0.id());
 
-    let mut app = app_command(home.path(), port).spawn().unwrap();
+    let mut app = Started(app_command(home.path(), port).spawn().unwrap());
     wait_for_log(home.path(), "backend: Attached");
-    quit(home.path(), port, &mut app);
+    quit(home.path(), port, &mut app.0);
 
     assert!(alive(pid), "the app stopped a backend it did not start");
-    assert_eq!(wait_for_gleaner(port, Duration::from_secs(5)), pid);
-    by_hand.kill().unwrap();
-    by_hand.wait().unwrap();
+    assert_eq!(
+        wait_for_gleaner(home.path(), port, Duration::from_secs(5)),
+        pid
+    );
+    by_hand.0.kill().unwrap();
+    by_hand.0.wait().unwrap();
 }
 
 /// Another program has the port: the app starts its backend on a free one instead.
@@ -340,7 +372,7 @@ fn picks_another_port_when_something_else_has_it() {
             );
         }
     });
-    let mut app = app_command(home.path(), port).spawn().unwrap();
+    let mut app = Started(app_command(home.path(), port).spawn().unwrap());
     let deadline = Instant::now() + Duration::from_secs(180);
     let chosen = loop {
         let log = desktop_log(home.path());
@@ -363,9 +395,9 @@ fn picks_another_port_when_something_else_has_it() {
         std::thread::sleep(Duration::from_millis(300));
     };
     assert_ne!(chosen, port);
-    let backend = wait_for_gleaner(chosen, Duration::from_secs(10));
+    let backend = wait_for_gleaner(home.path(), chosen, Duration::from_secs(10));
 
-    quit(home.path(), port, &mut app);
+    quit(home.path(), port, &mut app.0);
     wait_until_gone(backend, "the backend");
     assert_eq!(leftovers(home.path()), Vec::<String>::new());
 }
