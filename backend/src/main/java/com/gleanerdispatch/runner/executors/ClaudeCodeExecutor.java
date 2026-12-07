@@ -74,8 +74,8 @@ public class ClaudeCodeExecutor extends CliAgentExecutor {
     }
 
     @Override
-    protected List<String> commandFromSettings(boolean chat) {
-        return command(null, chat);
+    protected List<String> commandFromSettings(AgentMode mode) {
+        return command(null, mode);
     }
 
     /** Anywhere on the command line, also inside a value such as {@code --permission-mode=bypassPermissions}. */
@@ -92,8 +92,8 @@ public class ClaudeCodeExecutor extends CliAgentExecutor {
     }
 
     @Override
-    protected AgentSession openSession(String model, boolean chat) {
-        return new Session(command(model, chat));
+    protected AgentSession openSession(String model, AgentMode mode) {
+        return new Session(command(model, mode));
     }
 
     /**
@@ -115,19 +115,37 @@ public class ClaudeCodeExecutor extends CliAgentExecutor {
      * </pre>
      *
      * @param model the executor's model, or null for Claude Code's default
-     * @param chat  true for chat tasks (read-only tools), false for code tasks
+     * and an asset task like a chat task, but with {@code --permission-mode dontAsk}, the tools
+     * {@code Read,Write,Edit,Glob,Grep,WebSearch,WebFetch} and {@code --allowedTools
+     * "Edit(./**),WebSearch,WebFetch"}: it may create and change files only in its own folder.
+     *
+     * @param mode what the run is for
      */
-    public List<String> command(String model, boolean chat) {
+    public List<String> command(String model, AgentMode mode) {
         List<String> command = new ArrayList<>(claude.command());
         command.addAll(List.of("-p", "--output-format", claude.outputFormat()));
         if (claude.outputFormat().equals("stream-json")) {
             command.add("--verbose"); // Claude Code requires it for stream-json in print mode
         }
-        command.addAll(List.of("--permission-mode", chat ? claude.chatPermissionMode() : claude.permissionMode()));
-        if (chat && !claude.chatTools().isEmpty()) {
-            command.addAll(List.of("--tools", String.join(",", claude.chatTools())));
+        String permissionMode = switch (mode) {
+            case CODE -> claude.permissionMode();
+            case CHAT -> claude.chatPermissionMode();
+            case ASSET -> claude.assetPermissionMode();
+        };
+        command.addAll(List.of("--permission-mode", permissionMode));
+        List<String> tools = switch (mode) {
+            case CODE -> List.of();
+            case CHAT -> claude.chatTools();
+            case ASSET -> claude.assetTools();
+        };
+        if (!tools.isEmpty()) {
+            command.addAll(List.of("--tools", String.join(",", tools)));
         }
-        List<String> allowed = chat ? claude.chatAllowedTools() : claude.allowedTools();
+        List<String> allowed = switch (mode) {
+            case CODE -> claude.allowedTools();
+            case CHAT -> claude.chatAllowedTools();
+            case ASSET -> claude.assetAllowedTools();
+        };
         if (!allowed.isEmpty()) {
             command.addAll(List.of("--allowedTools", String.join(",", allowed)));
         }

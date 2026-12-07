@@ -19,6 +19,8 @@ import java.util.TreeSet;
  *   FAKE_SPAWN     answer with a YAML list of follow-up tasks (for the spawn tests)
  *   FAKE_NOCHANGE  finish fine without touching any file
  *   FAKE_COMMIT    write gleaner-fake.txt and commit it itself, as a real agent may
+ *   FAKE_ASSET     write report.md and images/chart.svg (names with spaces and accents too), as an asset run
+ *   FAKE_LINK      like FAKE_ASSET, plus a link to a file outside its folder, which must not be delivered
  *   (anything else) write the prompt to gleaner-fake.txt and leave it uncommitted
  * </pre>
  */
@@ -75,6 +77,16 @@ public final class FakeClaude {
             return;
         } else if (prompt.contains("FAKE_NOCHANGE")) {
             // nothing to do
+        } else if (prompt.contains("FAKE_ASSET") || prompt.contains("FAKE_LINK")) {
+            Files.writeString(Path.of("report.md"), "# Report\n\n" + prompt + "\n");
+            Files.createDirectories(Path.of("images"));
+            Files.writeString(Path.of("images", "chart.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\"/>\n");
+            Files.writeString(Path.of("notas de ação.txt"), "ação\n");
+            if (prompt.contains("FAKE_LINK")) {
+                Path outside = Path.of("..", "outside-secret.txt").toAbsolutePath().normalize();
+                Files.writeString(outside, "not for the outbox\n");
+                Files.createSymbolicLink(Path.of("secret-link.txt"), outside);
+            }
         } else if (prompt.contains("FAKE_COMMIT")) {
             Files.writeString(Path.of("gleaner-fake.txt"), prompt);
             if (!git("add", "-A") || !git("commit", "-q", "-m", "Agent's own commit")) {

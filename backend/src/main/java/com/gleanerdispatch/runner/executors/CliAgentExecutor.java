@@ -94,24 +94,25 @@ abstract class CliAgentExecutor implements AgentExecutor {
      * The command line of a task without a model, as the settings make it. Only built, never
      * run: see {@link #checkSettings}.
      */
-    protected abstract List<String> commandFromSettings(boolean chat);
+    protected abstract List<String> commandFromSettings(AgentMode mode);
 
     /**
      * Prepares one start of the agent.
      *
      * @param model the executor's model, or null for the agent's default
-     * @param chat  true for chat tasks, which must not be able to change anything; false for code tasks
+     * @param mode  what the run is for: a chat task must not be able to change anything, an asset task
+     *              may write only in its own folder
      */
-    protected abstract AgentSession openSession(String model, boolean chat) throws IOException;
+    protected abstract AgentSession openSession(String model, AgentMode mode) throws IOException;
 
     /**
-     * Fail at startup, not at 3 AM: builds the command line of a code task and of a chat task
-     * once, so a setting that {@link #refuseForbidden} does not allow stops the app from
+     * Fail at startup, not at 3 AM: builds the command line of every kind of task once, so a setting that {@link #refuseForbidden} does not allow stops the app from
      * starting. A subclass calls this at the end of its constructor.
      */
     protected final void checkSettings() {
-        commandFromSettings(false);
-        commandFromSettings(true);
+        for (AgentMode mode : AgentMode.values()) {
+            commandFromSettings(mode);
+        }
     }
 
     /**
@@ -133,18 +134,20 @@ abstract class CliAgentExecutor implements AgentExecutor {
             return RunResult.failed("Delivery 'cloud_agent' is not supported yet: the %s executor only runs on this computer."
                     .formatted(agentName()));
         }
-        if (job.kind() == TaskKind.ASSET) {
-            return RunResult.failed("Asset tasks are not supported yet.");
-        }
         try (Transcript transcript = Transcript.open(job.paths().transcript())) {
             transcript.event("run", details(
                     "run", job.runId(), "task", job.taskId(), "executor", job.executorId(),
                     "delivery", job.delivery().name().toLowerCase(Locale.ROOT), "prompt", job.prompt()));
             RunnerTools tools = new RunnerTools(properties, daemonEnvironment.get("PATH"), context, transcript);
             try {
-                RunResult result = job.delivery() == Delivery.FILE
-                        ? runChatTask(job, context, transcript)
-                        : runCodeTask(job, context, transcript, tools);
+                RunResult result;
+                if (job.kind() == TaskKind.ASSET) {
+                    result = runAssetTask(job, context, transcript);
+                } else if (job.delivery() == Delivery.FILE) {
+                    result = runChatTask(job, context, transcript);
+                } else {
+                    result = runCodeTask(job, context, transcript, tools);
+                }
                 transcript.event("finished", details(
                         "status", result.status().name().toLowerCase(Locale.ROOT), "message", result.message()));
                 return result;
@@ -203,7 +206,7 @@ abstract class CliAgentExecutor implements AgentExecutor {
             String baseCommit = tools.mustGit(worktree, "rev-parse", "HEAD").text();
             AgentOutcome agent;
             try {
-                agent = runAgent(job, context, transcript, worktree, false);
+                agent = runAgent(job, context, transcript, worktree, AgentMode.CODE);
             } catch (AgentNotStarted e) {
                 // The agent never ran, so there is nothing to inspect: tidy the worktree and branch away.
                 tools.git(repo, "worktree", "remove", "--force", worktree.toString());
@@ -340,7 +343,7 @@ abstract class CliAgentExecutor implements AgentExecutor {
         try {
             AgentOutcome agent;
             try {
-                agent = runAgent(job, context, transcript, scratch, true);
+                agent = runAgent(job, context, transcript, scratch, AgentMode.CHAT);
             } catch (AgentNotStarted e) {
                 return RunResult.failed(e.getMessage());
             }
@@ -361,6 +364,131 @@ abstract class CliAgentExecutor implements AgentExecutor {
         }
     }
 
+    // ---------------------------------------------------------------- asset tasks
+
+    /** An asset run that leaves more than this many files, or more bytes than this, is not delivered. */
+    static final int ASSET_MAX_FILES = 200;
+    static final long ASSET_MAX_BYTES = 500L * 1024 * 1024;
+
+    /**
+     * Runs the agent in an empty scratch folder where it may write, then moves the files it left
+     * there to {@code outbox/<task>-run-<id>/}. Its final message, if any, goes next to that
+     * folder as {@code <task>-run-<id>.md}. Links are never followed or delivered: one could point
+     * at a file anywhere on this computer. When the files cannot be delivered, the scratch folder
+     * is kept so nothing the agent made is lost.
+     */
+    private RunResult runAssetTask(RunJob job, RunContext context, Transcript transcript) throws Exception {
+        Path scratch = job.paths().scratch();
+        Path note = job.paths().outboxFile();
+        Path folder = assetFolder(note);
+        if (Files.exists(scratch) && !isEmptyFolder(scratch)) {
+            return RunResult.failed("The scratch folder " + scratch + " is not empty; remove it and try again.");
+        }
+        Files.createDirectories(scratch);
+        boolean keepScratch = false;
+        try {
+            AgentOutcome agent;
+            try {
+                agent = runAgent(job, context, transcript, scratch, AgentMode.ASSET);
+            } catch (AgentNotStarted e) {
+                return RunResult.failed(e.getMessage());
+            }
+            if (!agent.ok()) {
+                keepScratch = !isEmptyFolder(scratch);
+                return RunResult.failed(agent.failure() + (keepScratch ? " What it made is kept in " + scratch + "." : ""),
+                        null, agent.exitCode());
+            }
+            AssetFiles found = AssetFiles.list(scratch);
+            if (found.files().isEmpty()) {
+                return RunResult.failed(agentName() + " made no files, so there is nothing to deliver."
+                        + found.skippedNote() + agent.warning(), null, agent.exitCode());
+            }
+            if (found.files().size() > ASSET_MAX_FILES || found.bytes() > ASSET_MAX_BYTES) {
+                keepScratch = true;
+                return RunResult.failed("%s made %d file(s), %d bytes in all, more than an asset run may deliver (%d files, %d bytes). They are kept in %s."
+                        .formatted(agentName(), found.files().size(), found.bytes(), ASSET_MAX_FILES, ASSET_MAX_BYTES, scratch),
+                        null, agent.exitCode());
+            }
+            if (Files.exists(folder)) {
+                keepScratch = true;
+                return RunResult.failed("The outbox folder " + folder + " already exists; the files are kept in " + scratch + ".",
+                        null, agent.exitCode());
+            }
+            Files.createDirectories(folder.getParent());
+            Path staging = Files.createTempDirectory(folder.getParent(), ".incoming-");
+            try {
+                for (Path file : found.files()) {
+                    Path target = staging.resolve(scratch.relativize(file).toString());
+                    Files.createDirectories(target.getParent());
+                    Files.copy(file, target, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+                }
+                // The folder appears whole or not at all.
+                Files.move(staging, folder, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (IOException e) {
+                deleteRecursively(staging);
+                keepScratch = true;
+                throw e;
+            }
+            String answer = agent.answer() == null ? "" : agent.answer().strip();
+            if (!answer.isEmpty()) {
+                Files.writeString(note, answer + "\n", StandardCharsets.UTF_8);
+            }
+            transcript.event("delivered", details("folder", folder.toString(), "files",
+                    found.files().stream().map(f -> scratch.relativize(f).toString().replace('\\', '/')).toList()));
+            return RunResult.succeeded("%s finished%s. %d file(s) in %s.%s%s".formatted(agentName(), agent.effort(),
+                    found.files().size(), folder, found.skippedNote(), agent.warning()), folder.toString(), null,
+                    agent.exitCode());
+        } finally {
+            if (!keepScratch) {
+                deleteRecursively(scratch);
+            }
+        }
+    }
+
+    /** {@code outbox/<task>-run-<id>.md} becomes {@code outbox/<task>-run-<id>}. */
+    static Path assetFolder(Path outboxFile) {
+        String name = outboxFile.getFileName().toString();
+        return outboxFile.resolveSibling(name.endsWith(".md") ? name.substring(0, name.length() - 3) : name + "-files");
+    }
+
+    private static boolean isEmptyFolder(Path folder) throws IOException {
+        try (Stream<Path> entries = Files.list(folder)) {
+            return entries.findAny().isEmpty();
+        }
+    }
+
+    /**
+     * The regular files an asset run left, in a stable order, and what was left out: links
+     * (never followed) and anything else that is not a plain file.
+     */
+    record AssetFiles(List<Path> files, long bytes, List<String> skipped) {
+
+        static AssetFiles list(Path folder) throws IOException {
+            List<Path> files = new ArrayList<>();
+            List<String> skipped = new ArrayList<>();
+            long bytes = 0;
+            try (Stream<Path> walk = Files.walk(folder)) { // does not follow links
+                for (Path path : walk.sorted().toList()) {
+                    if (path.equals(folder) || Files.isDirectory(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                        continue;
+                    }
+                    if (Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                        files.add(path);
+                        bytes += Files.size(path);
+                    } else {
+                        skipped.add(folder.relativize(path).toString().replace('\\', '/'));
+                    }
+                }
+            }
+            return new AssetFiles(List.copyOf(files), bytes, List.copyOf(skipped));
+        }
+
+        String skippedNote() {
+            return skipped.isEmpty() ? "" : " Left out (links and other special files are never delivered): "
+                    + String.join(", ", skipped) + ".";
+        }
+    }
+
     // ---------------------------------------------------------------- the agent's process
 
     /**
@@ -371,11 +499,11 @@ abstract class CliAgentExecutor implements AgentExecutor {
      *
      * @throws AgentNotStarted when anything goes wrong before the agent's process runs
      */
-    private AgentOutcome runAgent(RunJob job, RunContext context, Transcript transcript, Path folder, boolean chat)
+    private AgentOutcome runAgent(RunJob job, RunContext context, Transcript transcript, Path folder, AgentMode mode)
             throws AgentNotStarted, InterruptedException {
         AgentSession opened;
         try {
-            opened = openSession(job.model(), chat);
+            opened = openSession(job.model(), mode);
         } catch (IOException | IllegalStateException e) {
             throw new AgentNotStarted("Could not prepare the %s run: %s".formatted(agentName(), e.getMessage()));
         }

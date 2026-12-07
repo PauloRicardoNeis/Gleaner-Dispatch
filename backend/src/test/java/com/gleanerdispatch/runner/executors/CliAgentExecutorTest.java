@@ -88,13 +88,13 @@ class CliAgentExecutorTest {
         }
 
         @Override
-        protected List<String> commandFromSettings(boolean chat) {
+        protected List<String> commandFromSettings(AgentMode mode) {
             refuseForbidden(settings);
             return settings;
         }
 
         @Override
-        protected AgentSession openSession(String model, boolean chat) throws IOException {
+        protected AgentSession openSession(String model, AgentMode mode) throws IOException {
             throw new IOException("No space left on device");
         }
     }

@@ -226,13 +226,13 @@ class CodexExecutorTest {
     void theCommandLineIsBuiltFromTheSettings() {
         Path answer = dir.resolve("answer.md");
         // The command from the settings comes first, whole; the flags follow it.
-        List<String> code = executor().command(null, false, answer);
+        List<String> code = executor().command(null, AgentMode.CODE, answer);
         assertThat(code.subList(0, codex.size())).isEqualTo(codex);
         assertThat(code.subList(codex.size(), code.size())).containsExactly("exec", "--json", "--color", "never",
                 "--sandbox", "workspace-write",
                 "-c", "approval_policy=never",
                 "--output-last-message", answer.toString());
-        List<String> chat = executor(List.of("--ephemeral")).command("gpt-test", true, answer);
+        List<String> chat = executor(List.of("--ephemeral")).command("gpt-test", AgentMode.CHAT, answer);
         assertThat(chat.subList(codex.size(), chat.size())).containsExactly("exec", "--json", "--color", "never",
                 "--sandbox", "read-only",
                 "-c", "approval_policy=never",
@@ -240,6 +240,13 @@ class CodexExecutorTest {
                 "--model", "gpt-test",
                 "--output-last-message", answer.toString(),
                 "--ephemeral");
+        // An asset task may write, in its own empty folder only (the folder it is started in).
+        List<String> asset = executor().command(null, AgentMode.ASSET, answer);
+        assertThat(asset.subList(codex.size(), asset.size())).containsExactly("exec", "--json", "--color", "never",
+                "--sandbox", "workspace-write",
+                "-c", "approval_policy=never",
+                "--skip-git-repo-check",
+                "--output-last-message", answer.toString());
     }
 
     private CodexExecutor executor() {

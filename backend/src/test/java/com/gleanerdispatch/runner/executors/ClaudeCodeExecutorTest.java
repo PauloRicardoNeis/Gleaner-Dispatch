@@ -219,6 +219,74 @@ class ClaudeCodeExecutorTest {
                 + "--tools Read,Glob,Grep,WebSearch,WebFetch --allowedTools WebSearch,WebFetch --max-turns 40\"");
     }
 
+    private RunJob assetJob(String prompt) {
+        return new RunJob(1, "my-task", "Draw the chart", TaskKind.ASSET, prompt, null, null, Delivery.FILE,
+                null, Duration.ofMinutes(5), "claude-code-local", ExecutorType.CLAUDE_CODE, null, paths);
+    }
+
+    @Test
+    void anAssetTaskDeliversTheFilesItMadeToTheOutbox() throws Exception {
+        RunResult result = executor().execute(assetJob("Make a chart. FAKE_ASSET"), CONTEXT);
+
+        assertThat(result.status()).as(result.message()).isEqualTo(RunStatus.SUCCEEDED);
+        Path folder = paths.outboxFile().resolveSibling("my-task-run-1");
+        assertThat(result.resultLink()).isEqualTo(folder.toString());
+        assertThat(result.message()).contains("3 file(s) in " + folder);
+        assertThat(folder.resolve("report.md")).content().contains("Make a chart.");
+        assertThat(folder.resolve("images").resolve("chart.svg")).exists();
+        assertThat(folder.resolve("notas de ação.txt")).hasContent("ação\n");
+        // The final message is kept next to the folder; the scratch folder is gone.
+        assertThat(paths.outboxFile()).hasContent("The fake answer.\n");
+        assertThat(paths.scratch()).doesNotExist();
+        // It may write, but only in its own folder: file edits are allowed for ./** and nothing else.
+        assertThat(Files.readString(paths.transcript())).contains("--permission-mode dontAsk "
+                + "--tools Read,Write,Edit,Glob,Grep,WebSearch,WebFetch --allowedTools Edit(./**),WebSearch,WebFetch");
+    }
+
+    @Test
+    void aLinkAnAssetRunLeavesIsNeverFollowedOrDelivered() throws Exception {
+        RunResult result = executor().execute(assetJob("FAKE_LINK"), CONTEXT);
+
+        assertThat(result.status()).as(result.message()).isEqualTo(RunStatus.SUCCEEDED);
+        Path folder = paths.outboxFile().resolveSibling("my-task-run-1");
+        assertThat(result.message()).contains("3 file(s)").contains("Left out").contains("secret-link.txt");
+        assertThat(folder.resolve("secret-link.txt")).doesNotExist();
+        // Nothing delivered holds the outside file's text, and nothing there is a link.
+        try (var files = Files.walk(folder)) {
+            for (Path file : files.filter(p -> !Files.isDirectory(p)).toList()) {
+                assertThat(Files.isSymbolicLink(file)).as(file.toString()).isFalse();
+                assertThat(Files.readString(file)).doesNotContain("not for the outbox");
+            }
+        }
+    }
+
+    @Test
+    void anAssetRunThatMakesNoFilesFailsAndOneThatFailsKeepsItsFiles() throws Exception {
+        RunResult nothing = executor().execute(assetJob("FAKE_NOCHANGE"), CONTEXT);
+        assertThat(nothing.status()).isEqualTo(RunStatus.FAILED);
+        assertThat(nothing.message()).contains("made no files");
+        assertThat(paths.scratch()).doesNotExist();
+        assertThat(paths.outboxFile().resolveSibling("my-task-run-1")).doesNotExist();
+
+        RunResult failed = executor().execute(assetJob("FAKE_FAIL"), CONTEXT);
+        assertThat(failed.status()).isEqualTo(RunStatus.FAILED);
+        assertThat(paths.outboxFile().resolveSibling("my-task-run-1")).doesNotExist();
+    }
+
+    @Test
+    void anAssetRunNeverOverwritesAnEarlierDelivery() throws Exception {
+        Path folder = paths.outboxFile().resolveSibling("my-task-run-1");
+        Files.createDirectories(folder);
+        Files.writeString(folder.resolve("keep.txt"), "earlier\n");
+
+        RunResult result = executor().execute(assetJob("FAKE_ASSET"), CONTEXT);
+
+        assertThat(result.status()).isEqualTo(RunStatus.FAILED);
+        assertThat(result.message()).contains("already exists").contains(paths.scratch().toString());
+        assertThat(folder.resolve("keep.txt")).hasContent("earlier\n");
+        assertThat(paths.scratch().resolve("report.md")).exists();
+    }
+
     @Test
     void whatIsNotSupportedYetFailsCleanly() throws Exception {
         RunResult cloud = executor().execute(codeJob(Delivery.CLOUD_AGENT, PROMPT), CONTEXT);
@@ -266,7 +334,7 @@ class ClaudeCodeExecutorTest {
     @Test
     void theCommandLineIsBuiltFromTheSettings() {
         // The command from the settings comes first, whole; the flags follow it.
-        List<String> code = executor().command(null, false);
+        List<String> code = executor().command(null, AgentMode.CODE);
         assertThat(code.subList(0, claude.size())).isEqualTo(claude);
         assertThat(code.subList(claude.size(), code.size())).containsExactly("-p",
                 "--output-format", "stream-json", "--verbose",
@@ -274,7 +342,7 @@ class ClaudeCodeExecutorTest {
                 "--allowedTools", "Read,Edit,Write,Glob,Grep,Bash(git status *),Bash(git diff *),Bash(git log *),"
                         + "Bash(git add *),Bash(git commit *)",
                 "--max-turns", "40");
-        List<String> chat = executor(List.of("gh"), List.of("--permission-prompts", "none")).command("sonnet", true);
+        List<String> chat = executor(List.of("gh"), List.of("--permission-prompts", "none")).command("sonnet", AgentMode.CHAT);
         assertThat(chat.subList(claude.size(), chat.size())).containsExactly(
                 "-p",
                 "--output-format", "stream-json", "--verbose",
@@ -294,11 +362,16 @@ class ClaudeCodeExecutorTest {
         return new ClaudeCodeExecutor(RunnerFixtures.properties(claude, gh, extraArgs), environment());
     }
 
-    /** Stands in for the daemon's environment: two variables the agent needs and two it must never see. */
+    /**
+     * Stands in for the daemon's environment: variables the agent needs (a UTF-8 locale among
+     * them, as a desktop session has, so the fake agent can name files with accents) and two it
+     * must never see.
+     */
     private static Map<String, String> environment() {
         return Map.of(
                 "PATH", System.getenv("PATH"),
                 "HOME", System.getProperty("user.home"),
+                "LANG", "C.UTF-8",
                 "GLEANER_TEST_SECRET", "do-not-leak",
                 "ANTHROPIC_API_KEY", "do-not-leak");
     }
