@@ -85,7 +85,56 @@ runs. This app does not refresh it. When it has expired you get one `source_fail
 "Open Claude Code once so it refreshes the token"; after you do, the next tick writes
 `source_recovered`. If you rarely open Claude Code, expect gaps in the Claude readings.
 
-Not built: the fallback of running `claude` and reading its `/usage` screen.
+### Second source: Claude Code's status line
+
+When the usage endpoint fails (expired token, changed endpoint, missing `user:profile` scope),
+the Claude collector falls back to what Claude Code itself reports. Claude Code can run a command
+for its status line and pipes it a JSON object; for Pro, Max and Ultra subscribers that object has
+`rate_limits` after the session's first answer
+(<https://code.claude.com/docs/en/statusline>):
+
+```json
+{ "rate_limits": {
+    "five_hour": { "used_percentage": 23.5, "resets_at": 1796014800 },
+    "seven_day": { "used_percentage": 41.2, "resets_at": 1796385600 } } }
+```
+
+To feed it to Gleaner, set the status line in `~/.claude/settings.json` (this replaces any status
+line you already have):
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "curl -s --max-time 2 -X POST --data-binary @- -H 'Content-Type: application/json' http://127.0.0.1:8080/api/collectors/claude/statusline"
+  }
+}
+```
+
+`POST /api/collectors/claude/statusline` keeps the rate limits and answers with a short text that
+becomes the status line, for example `Gleaner · 5h 24% · 7d 41%`. If Gleaner is not running,
+curl prints nothing and the status line is empty; Claude Code carries on.
+
+How it is used:
+
+- Only `used_percentage` (a number from 0 up, capped at 100) and `resets_at` (seconds since 1970)
+  are read. Everything else Claude Code sends (folder, model, session id, cost) is ignored and
+  never stored or logged. Bodies over 256 KB are refused with 413, anything that is not a JSON
+  object with 400.
+- Readings are kept in memory only. On the next tick the collector asks the usage endpoint first;
+  only if that fails does it use the status line, and only readings younger than
+  `statusline-max-age` (30 minutes). A window whose reset time has passed is left out.
+- Each kind becomes `<plan id>.<kind>` exactly like the endpoint's, so `five_hour` and
+  `seven_day` land in the same windows. Samples carry the source `STATUSLINE`.
+- This source only knows what was true when Claude Code last drew its status line, so it is a
+  stopgap: if you are not using Claude Code, it has nothing new.
+
+Not verified: no real Claude Code has posted to this endpoint. The tests use a recorded object in
+the documented shape (`src/test/resources/collectors/claude-statusline.json`). The endpoint has no
+sign-in, like the rest of the local API; it listens on 127.0.0.1 only.
+
+Not built: running `claude` and reading its `/usage` screen. The status line gives the same numbers
+without driving a terminal program.
 
 ## Codex
 
@@ -135,6 +184,8 @@ with an environment variable, e.g. `GLEANER_COLLECTORS_CODEX_BINARY=/opt/codex/b
 | `claude.keychain-service` | `Claude Code-credentials` | macOS Keychain entry; empty = never ask the Keychain |
 | `claude.user-agent` | `gleaner-dispatch` | `User-Agent` header (see checklist step 3) |
 | `claude.timeout` | `PT20S` | Limit for the HTTP call |
+| `claude.statusline-enabled` | `true` | Accept status line posts and use them as the fallback |
+| `claude.statusline-max-age` | `PT30M` | Ignore status line readings older than this |
 | `codex.enabled` | `true` | Switch the Codex collector off with `false` |
 | `codex.binary` | `codex` | Name to look up on the `PATH`, or a full path |
 | `codex.app-server-args` | `app-server` | Arguments after the binary (comma-separated) |
@@ -206,6 +257,9 @@ Checked against public sources (docs and other trackers' code), not against a li
 - Session log `token_count` lines with `rate_limits`: a write-up of the log format
   (<https://lin-guanguo.github.io/llm-memory-research/agent-cli/codex-session-file-schema/>) and
   abtop's Codex collector.
+
+- Claude Code status line `rate_limits` (`used_percentage`, `resets_at` in seconds, only for
+  subscribers, only after the first answer): <https://code.claude.com/docs/en/statusline>.
 
 Guesses and open points:
 
