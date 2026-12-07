@@ -198,27 +198,11 @@ fn setup(app: &AppHandle, args: Args, updates: bool) {
         return;
     }
 
-    let bundle = resources::locate(&resources::candidates(
+    let candidates = resources::candidates(
         std::env::var_os("GLEANER_DESKTOP_RESOURCES").map(PathBuf::from),
         app.path().resource_dir().ok(),
-    ))
-    .and_then(
-        |bundle| match home::prepare(&home, &bundle.default_config()) {
-            Ok(prepared) => {
-                if !prepared.copied.is_empty() {
-                    log::info!(
-                        "first start: copied the default config to {}",
-                        home.config_dir.display()
-                    );
-                }
-                Ok(bundle)
-            }
-            Err(e) => Err(format!(
-                "The home folder {} could not be set up: {e}",
-                home.root.display()
-            )),
-        },
     );
+    let own_home = home.clone();
 
     let preferred = port::preferred(std::env::var("GLEANER_PORT").ok().as_deref(), settings.port);
 
@@ -234,7 +218,7 @@ fn setup(app: &AppHandle, args: Args, updates: bool) {
 
     let config = Config {
         home,
-        bundle,
+        prepare: Box::new(move || prepare_backend(&candidates, &own_home)),
         preferred_port: preferred,
         startup_timeout: Duration::from_secs(180),
         stop_grace: STOP_GRACE,
@@ -246,6 +230,27 @@ fn setup(app: &AppHandle, args: Args, updates: bool) {
     show_sign_in(app);
     start_pause_poll(app.clone());
     start_event_follow(app.clone());
+}
+
+/// What must be in place before the app starts a backend of its own: the bundled runtime and
+/// jar, and a home folder with a config. Done again before every start (see `Config::prepare`).
+fn prepare_backend(candidates: &[PathBuf], home: &Home) -> Result<resources::Bundle, String> {
+    let bundle = resources::locate(candidates)?;
+    match home::prepare(home, &bundle.default_config()) {
+        Ok(prepared) => {
+            if !prepared.copied.is_empty() {
+                log::info!(
+                    "first start: copied the default config to {}",
+                    home.config_dir.display()
+                );
+            }
+            Ok(bundle)
+        }
+        Err(e) => Err(format!(
+            "The home folder {} could not be set up: {e}",
+            home.root.display()
+        )),
+    }
 }
 
 /// After every change of the backend's phase: show the right page, update the tray.

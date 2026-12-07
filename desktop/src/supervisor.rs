@@ -47,8 +47,10 @@ impl Phase {
 /// What the supervisor needs to know, fixed at start-up.
 pub struct Config {
     pub home: Home,
-    /// The bundled runtime and jar, or why they are missing.
-    pub bundle: Result<Bundle, String>,
+    /// Finds the bundled runtime and jar and makes the home folder ready, or says why that
+    /// cannot be done. Asked each time a backend is about to be started, never remembered: what
+    /// was wrong may have been put right before "Try again".
+    pub prepare: Box<dyn Fn() -> Result<Bundle, String> + Send>,
     /// The port to try first.
     pub preferred_port: u16,
     /// How long a backend may take to answer before it counts as failed.
@@ -202,12 +204,9 @@ impl Worker {
         self.set(Phase::Failed { reason });
     }
 
-    /// Decides between attaching and starting, and starts.
+    /// Decides between attaching and starting, and starts. Everything is looked at afresh on
+    /// every call, so "Try again" sees what was changed since the failure.
     fn begin(&mut self) {
-        let bundle = match &self.config.bundle {
-            Ok(bundle) => bundle.clone(),
-            Err(reason) => return self.fail(reason.clone()),
-        };
         let preferred = self.config.preferred_port;
         self.set(Phase::Starting { port: preferred });
         let occupant = probe::probe_patiently(preferred, PROBE_TIMEOUT, PROBE_TRIES, PROBE_PAUSE);
@@ -223,7 +222,12 @@ impl Worker {
                         "port {preferred} is taken by another program ({what}); using {port}"
                     );
                 }
-                self.launch(&bundle, port);
+                // Only now: showing a backend that runs already needs neither the bundle nor
+                // the home folder.
+                match (self.config.prepare)() {
+                    Ok(bundle) => self.launch(&bundle, port),
+                    Err(reason) => self.fail(reason),
+                }
             }
             Plan::Refuse { why } => {
                 log::warn!(
@@ -396,6 +400,7 @@ fn refusal(port: u16, why: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
     fn an_attached_backend_that_is_slow_is_not_given_up_at_once() {
@@ -429,6 +434,41 @@ mod tests {
             text.contains("GLEANER_PORT") && text.contains("Try again"),
             "{text}"
         );
+    }
+
+    /// "Try again" must look at the bundle and the home folder again, not repeat what the
+    /// first attempt found.
+    #[test]
+    fn try_again_prepares_again_instead_of_repeating_the_first_failure() {
+        let tmp = tempfile::tempdir().unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counted = calls.clone();
+        let (phases, seen) = mpsc::channel();
+        let config = Config {
+            home: crate::home::resolve(&crate::home::HomeEnv::default(), tmp.path()),
+            prepare: Box::new(move || {
+                let n = counted.fetch_add(1, Ordering::SeqCst) + 1;
+                Err(format!("not ready (attempt {n})"))
+            }),
+            preferred_port: port::free_port().unwrap(),
+            startup_timeout: Duration::from_secs(5),
+            stop_grace: Duration::from_secs(1),
+        };
+        let supervisor = Supervisor::start(config, move |phase| {
+            let _ = phases.send(phase.clone());
+        });
+        let next_failure = || loop {
+            match seen.recv_timeout(Duration::from_secs(30)).expect("a phase") {
+                Phase::Failed { reason } => return reason,
+                _ => continue,
+            }
+        };
+
+        assert_eq!(next_failure(), "not ready (attempt 1)");
+        supervisor.retry();
+        assert_eq!(next_failure(), "not ready (attempt 2)");
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        supervisor.stop(Duration::from_secs(10));
     }
 
     #[test]
