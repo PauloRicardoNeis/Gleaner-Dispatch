@@ -34,12 +34,20 @@ impl Home {
     }
 }
 
-/// The environment variables that decide the home, read once at start-up.
+/// The scratch folder of the first-start copy, inside the config folder (see the top of this file).
+pub const COPY_IN_PROGRESS: &str = ".first-start-copy";
+
+/// What decides the home, read once at start-up: three environment variables, and the folder
+/// the app was started in.
 #[derive(Debug, Default, Clone)]
 pub struct HomeEnv {
     pub home: Option<OsString>,
     pub config_dir: Option<OsString>,
     pub data_dir: Option<OsString>,
+    /// The folder the app was started in. A relative value of the variables above is read
+    /// against it, here and nowhere else: the backend runs in another folder (the home), so it
+    /// is always given the full paths.
+    pub started_in: PathBuf,
 }
 
 impl HomeEnv {
@@ -48,6 +56,7 @@ impl HomeEnv {
             home: std::env::var_os("GLEANER_HOME"),
             config_dir: std::env::var_os("GLEANER_CONFIG_DIR"),
             data_dir: std::env::var_os("GLEANER_DATA_DIR"),
+            started_in: std::env::current_dir().unwrap_or_default(),
         }
     }
 }
@@ -61,15 +70,20 @@ fn non_empty(value: &Option<OsString>) -> Option<PathBuf> {
 
 /// Decides the home: `GLEANER_HOME` when set, otherwise [`FOLDER_NAME`] in `app_data_dir`.
 /// `GLEANER_CONFIG_DIR` and `GLEANER_DATA_DIR` move the two folders on their own, exactly as
-/// the backend reads them.
+/// the backend reads them. Every folder comes out as a full path.
 pub fn resolve(env: &HomeEnv, app_data_dir: &Path) -> Home {
+    let full = |path: PathBuf| env.started_in.join(path);
     let (root, chosen_by_owner) = match non_empty(&env.home) {
-        Some(home) => (home, true),
-        None => (app_data_dir.join(FOLDER_NAME), false),
+        Some(home) => (full(home), true),
+        None => (full(app_data_dir.join(FOLDER_NAME)), false),
     };
     Home {
-        config_dir: non_empty(&env.config_dir).unwrap_or_else(|| root.join("config")),
-        data_dir: non_empty(&env.data_dir).unwrap_or_else(|| root.join("data")),
+        config_dir: non_empty(&env.config_dir)
+            .map(full)
+            .unwrap_or_else(|| root.join("config")),
+        data_dir: non_empty(&env.data_dir)
+            .map(full)
+            .unwrap_or_else(|| root.join("data")),
         root,
         chosen_by_owner,
     }
@@ -192,12 +206,40 @@ mod tests {
         assert!(home.chosen_by_owner);
     }
 
+    /// The backend runs in the home folder, not where the app was started, so a relative
+    /// folder must be made whole here, once, or the two would mean different folders.
+    #[test]
+    fn relative_folders_are_read_against_the_folder_the_app_was_started_in() {
+        let tmp = tempfile::tempdir().unwrap();
+        let started_in = tmp.path().join("started here");
+        let env = HomeEnv {
+            home: Some("profile".into()),
+            config_dir: Some(Path::new("..").join("shared config").into_os_string()),
+            data_dir: None,
+            started_in: started_in.clone(),
+        };
+        let home = resolve(&env, &tmp.path().join("app data"));
+        assert_eq!(home.root, started_in.join("profile"));
+        assert_eq!(home.config_dir, started_in.join("..").join("shared config"));
+        assert_eq!(home.data_dir, started_in.join("profile").join("data"));
+        assert!(home.root.is_absolute() && home.config_dir.is_absolute());
+
+        // A full path stays as it is.
+        let elsewhere = tmp.path().join("elsewhere");
+        let env = HomeEnv {
+            home: Some(elsewhere.clone().into_os_string()),
+            started_in,
+            ..Default::default()
+        };
+        assert_eq!(resolve(&env, tmp.path()).root, elsewhere);
+    }
+
     #[test]
     fn blank_variables_count_as_unset_and_folder_variables_move_one_folder() {
         let env = HomeEnv {
             home: Some("  ".into()),
             config_dir: Some("/etc/gleaner".into()),
-            data_dir: None,
+            ..Default::default()
         };
         let home = resolve(&env, Path::new("/data"));
         assert_eq!(home.root, PathBuf::from("/data/Gleaner Dispatch"));

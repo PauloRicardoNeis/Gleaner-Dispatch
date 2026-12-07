@@ -266,6 +266,8 @@ impl Worker {
             java: bundle.java(),
             jar: bundle.jar(),
             home: self.config.home.root.clone(),
+            config_dir: self.config.home.config_dir.clone(),
+            data_dir: self.config.home.data_dir.clone(),
             port,
             log: log_path,
             extra_env: Vec::new(),

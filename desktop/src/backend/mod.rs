@@ -48,8 +48,14 @@ pub struct LaunchSpec {
     pub java: PathBuf,
     /// The backend's jar.
     pub jar: PathBuf,
-    /// Becomes `GLEANER_HOME`, and the backend's working folder.
+    /// Becomes `GLEANER_HOME`, and the backend's working folder. Like the two folders below it
+    /// must be a full path: the backend reads a relative one against its working folder, which
+    /// is not the folder the app was started in.
     pub home: PathBuf,
+    /// Becomes `GLEANER_CONFIG_DIR`.
+    pub config_dir: PathBuf,
+    /// Becomes `GLEANER_DATA_DIR`.
+    pub data_dir: PathBuf,
     /// Becomes `GLEANER_PORT`.
     pub port: u16,
     /// Where the backend's output goes.
@@ -89,7 +95,11 @@ impl Backend {
             .arg("-jar")
             .arg(&spec.jar)
             .current_dir(&spec.home)
+            // All three, so the backend uses exactly the folders the app prepared, whatever
+            // the app's own environment says about them.
             .env("GLEANER_HOME", &spec.home)
+            .env("GLEANER_CONFIG_DIR", &spec.config_dir)
+            .env("GLEANER_DATA_DIR", &spec.data_dir)
             .env("GLEANER_PORT", spec.port.to_string())
             .env("GLEANER_EXIT_WHEN_STDIN_CLOSES", "true")
             .stdin(Stdio::piped())

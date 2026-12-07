@@ -50,6 +50,11 @@ fn fake_backend(polite: bool) {
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
+    // The folders it was given, for the_backend_is_given_its_three_folders.
+    let given = ["GLEANER_HOME", "GLEANER_CONFIG_DIR", "GLEANER_DATA_DIR"]
+        .map(|name| std::env::var(name).unwrap_or_default())
+        .join("\n");
+    write_atomically(&report.with_extension("env"), &given);
     write_atomically(&report, &format!("{} {}", std::process::id(), agent.id()));
     println!("fake backend ready: ação, café, 日本");
     std::io::stdout().flush().unwrap();
@@ -107,6 +112,8 @@ fn start(folder: &Path, role: &str) -> Backend {
         java: std::env::current_exe().unwrap(),
         jar: folder.join("not a real jar.jar"),
         home: folder.to_owned(),
+        config_dir: folder.join("config"),
+        data_dir: folder.join("data"),
         port: 1,
         log: folder.join("logs").join("backend.log"),
         extra_env: vec![
@@ -300,6 +307,25 @@ fn when_the_app_is_killed_the_backend_and_its_agent_end_too() {
     wait_until_gone(agent, "its agent");
 }
 
+/// The backend gets the folders it is told, as full paths, whatever the app's own environment
+/// says: it runs in another folder than the app, so a relative path would mean another folder.
+fn the_backend_is_given_its_three_folders() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut backend = start(tmp.path(), "polite");
+    let (pid, _) = pids(tmp.path());
+    let told = wait_for_file(&tmp.path().join("pids.env"));
+    assert_eq!(
+        told.lines().collect::<Vec<_>>(),
+        vec![
+            tmp.path().to_string_lossy().as_ref(),
+            tmp.path().join("config").to_string_lossy().as_ref(),
+            tmp.path().join("data").to_string_lossy().as_ref(),
+        ]
+    );
+    backend.stop(Duration::from_secs(20));
+    wait_until_gone(pid, "the backend");
+}
+
 fn run_tests() {
     let tests: &[(&str, fn())] = &[
         (
@@ -317,6 +343,10 @@ fn run_tests() {
         (
             "when_the_app_is_killed_the_backend_and_its_agent_end_too",
             when_the_app_is_killed_the_backend_and_its_agent_end_too,
+        ),
+        (
+            "the_backend_is_given_its_three_folders",
+            the_backend_is_given_its_three_folders,
         ),
     ];
     let filter = std::env::args().skip(1).find(|a| !a.starts_with('-'));
