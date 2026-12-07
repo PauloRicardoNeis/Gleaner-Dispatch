@@ -12,7 +12,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * The defaults below are the same as in application.yaml, which also explains each one.
  */
 @ConfigurationProperties("gleaner.collectors")
-public record CollectorsProperties(@DefaultValue Claude claude, @DefaultValue Codex codex) {
+public record CollectorsProperties(@DefaultValue Claude claude, @DefaultValue Codex codex, @DefaultValue Gemini gemini) {
 
     /**
      * @param enabled         false switches the Claude collector off completely
@@ -53,5 +53,14 @@ public record CollectorsProperties(@DefaultValue Claude claude, @DefaultValue Co
             @DefaultValue("PT20S") Duration timeout,
             @DefaultValue("true") boolean logsEnabled,
             @DefaultValue("PT30M") Duration logsMaxAge) {
+    }
+
+    public record Gemini(
+            @DefaultValue("true") boolean enabled,
+            @DefaultValue("https://cloudcode-pa.googleapis.com") String baseUrl,
+            @DefaultValue("~/.gemini/oauth_creds.json") String credentialsFile,
+            @DefaultValue("") String project,
+            @DefaultValue("gleaner-dispatch") String userAgent,
+            @DefaultValue("PT20S") Duration timeout) {
     }
 }

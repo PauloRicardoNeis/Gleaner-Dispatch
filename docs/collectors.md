@@ -9,7 +9,7 @@ trackers use, and they can change without notice. That is why each provider has 
 and why a broken source is reported in the event log.
 
 **Nothing here has been run against a real sign-in yet.** It was built in a sandbox with no Claude
-or Codex account, from the public docs and from other trackers' source code, and tested against
+or Codex or Gemini account, from the public docs and from other trackers' source code, and tested against
 fake servers and fixture files. Work through [the checklist](#how-to-verify-on-your-computer) once.
 
 ## How it works
@@ -237,6 +237,54 @@ line, and the same line is not stored twice.
 This source only knows what was true when Codex last ran, so it is a stopgap for when the
 app-server call breaks.
 
+## Gemini
+
+`POST https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota`, the call Gemini CLI itself
+makes to show its quota. Headers: `Authorization: Bearer <access token>` and
+`Content-Type: application/json`. Body: `{"project": "<Code Assist project id>"}`. It only reads;
+no prompt is sent and no quota is spent.
+
+The access token is the one Gemini CLI saved when you signed in with Google: the file
+`~/.gemini/oauth_creds.json`, keys `access_token` and `expiry_date` (milliseconds since 1970). It
+is read fresh on each tick and never stored, logged, or put in an error message. A token that is not
+a plain bearer token (for example one with a line break in it) is refused before any call, with a
+message that quotes none of it. If you use Gemini CLI with an API key or Vertex AI instead, that
+file does not exist and the collector stays quiet.
+
+When a call fails, the error (in the log, the `source_failure` event and `GET /api/collectors`)
+names the call and the HTTP status, plus Google's error code such as `PERMISSION_DENIED` when the
+answer has one. Nothing else from the answer is shown, since a server or proxy could echo the
+request, token included. Redirects are not followed, so the token only ever goes to `base-url`.
+
+The project id is, in this order: the `gemini.project` setting, the `GOOGLE_CLOUD_PROJECT` or
+`GOOGLE_CLOUD_PROJECT_ID` environment variable (Gemini CLI reads the same two), or the
+`cloudaicompanionProject` that `POST /v1internal:loadCodeAssist` returns for your account (the free
+tier gets a project Google manages). A looked-up project is kept for the sign-in it was found with
+(a one-way fingerprint of the file's `refresh_token`, which stays the same while Gemini CLI
+refreshes the access token). It is looked up again when you sign in to Gemini CLI again, perhaps
+with another account, and after the quota call answers HTTP 403 or 404.
+
+The answer is a list of buckets, one per model and kind of limit:
+
+```json
+{ "buckets": [
+  { "modelId": "gemini-2.5-pro",   "tokenType": "REQUESTS", "remainingFraction": 0.82,
+    "remainingAmount": "820", "resetTime": "2026-12-01T00:00:00Z" },
+  { "modelId": "gemini-2.5-flash", "tokenType": "REQUESTS", "remainingFraction": 0.97, "resetTime": "..." } ] }
+```
+
+Each model becomes the window `<plan id>.<model id>` (for example `google.gemini-2.5-pro`), with
+used = 100 × (1 − remainingFraction). A bucket without `remainingFraction` but with
+`remainingAmount` `"0"` is used up (100%); one with only a positive amount, or with neither, is
+skipped, since there is no total to compare the amount with. A model with several buckets keeps its most used one. On top
+of that, the window `<plan id>.daily` (1440 minutes, the one in the default `plans.yaml`) gets the
+**most used bucket of all models**, so the app never thinks there is more left than the tightest
+model has. To track a model on its own, add a window with its id as `kind` to the plan.
+
+**Expired token.** As with Claude, the token is short-lived and this app does not refresh it
+(that would mean borrowing Gemini CLI's own OAuth client). When it has expired you get one
+`source_failure` event saying "Open Gemini CLI once so it refreshes the token".
+
 ## Settings
 
 In `backend/src/main/resources/application.yaml`, under `gleaner.collectors`. Each can also be set
@@ -259,8 +307,14 @@ with an environment variable, e.g. `GLEANER_COLLECTORS_CODEX_BINARY=/opt/codex/b
 | `codex.timeout` | `PT20S` | Limit for one whole app-server call |
 | `codex.logs-enabled` | `true` | Use the session-log fallback |
 | `codex.logs-max-age` | `PT30M` | Ignore log readings older than this |
+| `gemini.enabled` | `true` | Switch the Gemini collector off with `false` |
+| `gemini.base-url` | `https://cloudcode-pa.googleapis.com` | Where the Code Assist API lives |
+| `gemini.credentials-file` | `~/.gemini/oauth_creds.json` | Gemini CLI's Google sign-in file |
+| `gemini.project` | empty | Code Assist project id; empty = environment, then `loadCodeAssist` |
+| `gemini.user-agent` | `gleaner-dispatch` | `User-Agent` header |
+| `gemini.timeout` | `PT20S` | Limit for each HTTP call |
 
-In tests (`application-test.yaml`) both collectors are off.
+In tests (`application-test.yaml`) all collectors are off.
 
 ## How to verify on your computer
 
@@ -324,6 +378,13 @@ Checked against public sources (docs and other trackers' code), not against a li
   (<https://lin-guanguo.github.io/llm-memory-research/agent-cli/codex-session-file-schema/>) and
   abtop's Codex collector.
 
+- Gemini: the `retrieveUserQuota` and `loadCodeAssist` URLs (`<endpoint>/v1internal:<method>`,
+  POST, JSON), the bucket fields (`modelId`, `tokenType`, `remainingFraction`, `remainingAmount`,
+  `resetTime`), `cloudaicompanionProject`, the client metadata and the project environment
+  variables: Gemini CLI's own `code_assist` modules, read from a published copy of its core
+  package (<https://cdn.jsdelivr.net/npm/@office-ai/aioncli-core@0.30.6/dist/src/code_assist/types.d.ts>).
+  The credentials file and its keys: CodexBar's Gemini provider
+  (<https://www.mintlify.com/steipete/codexbar/providers/gemini>), which makes the same call.
 - Claude Code status line `rate_limits` (`used_percentage`, `resets_at` in seconds, only for
   subscribers, only after the first answer): <https://code.claude.com/docs/en/statusline>.
 
@@ -333,6 +394,9 @@ Guesses and open points:
   sends `gleaner-dispatch` by default. See checklist step 3.
 - burnrate also checks that the token has the `user:profile` scope. This app does not check; a
   token without it would show up as an HTTP error from the endpoint.
+- Gemini: that the buckets reset daily (the `daily` window assumes 24 hours); that a free-tier
+  account gets its project from `loadCodeAssist` without onboarding first; and whether Google
+  minds a `gleaner-dispatch` User-Agent. None was tried against a real account.
 - `resets_in_seconds` in older Codex logs is supported from memory of older formats; no current
   source confirms it.
 - On Windows, `codex` installed through npm is a `.cmd` file; the code looks for `codex.exe` and

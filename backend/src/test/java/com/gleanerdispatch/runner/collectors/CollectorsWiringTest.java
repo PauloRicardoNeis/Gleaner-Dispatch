@@ -19,7 +19,7 @@ import com.gleanerdispatch.scheduler.MainLoop;
 import com.gleanerdispatch.store.EventRepository;
 
 /**
- * Both collectors switched on, on a computer with no Claude Code sign-in and no Codex: the
+ * All collectors switched on, on a computer with no Claude Code or Gemini CLI sign-in and no Codex: the
  * app must start, tick without a single {@code source_failure}, and show the sources as absent.
  */
 @SpringBootTest(properties = {
@@ -29,7 +29,10 @@ import com.gleanerdispatch.store.EventRepository;
         "gleaner.collectors.claude.base-url=http://127.0.0.1:9",
         "gleaner.collectors.codex.enabled=true",
         "gleaner.collectors.codex.binary=build/no-such-folder/codex",
-        "gleaner.collectors.codex.home=build/no-such-folder/codex-home"
+        "gleaner.collectors.codex.home=build/no-such-folder/codex-home",
+        "gleaner.collectors.gemini.enabled=true",
+        "gleaner.collectors.gemini.credentials-file=build/no-such-folder/oauth_creds.json",
+        "gleaner.collectors.gemini.base-url=http://127.0.0.1:9"
 })
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
@@ -50,16 +53,17 @@ class CollectorsWiringTest {
 
     @Test
     void collectorsWithoutASignInStayQuiet() throws Exception {
-        assertThat(collectors).extracting(UsageCollector::name).containsExactlyInAnyOrder("claude", "codex");
+        assertThat(collectors).extracting(UsageCollector::name).containsExactlyInAnyOrder("claude", "codex", "gemini");
 
         mainLoop.tick();
         mainLoop.tick();
 
         assertThat(events.recent(100))
-                .filteredOn(e -> e.message().startsWith("claude/") || e.message().startsWith("codex/"))
+                .filteredOn(e -> e.message().startsWith("claude/") || e.message().startsWith("codex/")
+                        || e.message().startsWith("gemini/"))
                 .isEmpty();
         assertThat(events.latestOfType("tick")).hasValueSatisfying(
-                e -> assertThat(e.message()).isEqualTo("2 collector(s), 0 sample(s) stored, 0 failure(s)"));
+                e -> assertThat(e.message()).isEqualTo("3 collector(s), 0 sample(s) stored, 0 failure(s)"));
         // The test plan's provider is anthropic, so the Claude source was looked at; there is no openai plan.
         mvc.perform(get("/api/collectors"))
                 .andExpect(status().isOk())
