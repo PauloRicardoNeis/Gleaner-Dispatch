@@ -100,6 +100,11 @@ class UsageApiTest {
 
         mvc.perform(get("/api/status"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.app").value("gleaner-dispatch"))
+                .andExpect(jsonPath("$.version").isNotEmpty())
+                .andExpect(jsonPath("$.pid").value(ProcessHandle.current().pid()))
+                .andExpect(jsonPath("$.configDir").isNotEmpty())
+                .andExpect(jsonPath("$.dataDir").isNotEmpty())
                 .andExpect(jsonPath("$.plans", hasSize(1)))
                 .andExpect(jsonPath("$.plans[0].plan.id").value("test-plan"))
                 .andExpect(jsonPath("$.plans[0].windows[0].latest.usedPercent").value(25.0))

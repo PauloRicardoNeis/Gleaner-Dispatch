@@ -783,6 +783,12 @@ export interface components {
             windows?: components["schemas"]["WindowStatus"][];
         };
         Status: {
+            app?: string;
+            version?: string;
+            /** Format: int64 */
+            pid?: number;
+            configDir?: string;
+            dataDir?: string;
             /** Format: date-time */
             lastTickAt?: string;
             plans?: components["schemas"]["PlanStatus"][];
@@ -814,6 +820,10 @@ export interface components {
             at?: string;
             type?: string;
             message?: string;
+            /** Format: int64 */
+            runId?: number;
+            taskId?: string;
+            actor?: string;
         };
         SourceStatus: {
             collector?: string;
@@ -1047,7 +1057,9 @@ export interface operations {
     resume_1: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Gleaner-Client"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1071,7 +1083,9 @@ export interface operations {
     pause_1: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Gleaner-Client"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1400,7 +1414,10 @@ export interface operations {
     };
     events: {
         parameters: {
-            query?: never;
+            query?: {
+                after?: number;
+                limit?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;

@@ -9,7 +9,9 @@ import org.springframework.boot.context.event.ApplicationEnvironmentPreparedEven
 import org.springframework.context.ApplicationListener;
 
 /**
- * Creates the data folder (where the SQLite file lives) before the database connection opens.
+ * Creates the data folder (where the SQLite file lives) before the database connection opens,
+ * and takes this process's lock on it (see {@link DataDirectoryLock}), so a second backend on the
+ * same folder stops here, before it opens the database or starts the scheduler.
  * SQLite creates the file itself but not missing parent folders.
  * Registered in META-INF/spring.factories so it runs very early, before any beans exist.
  */
@@ -23,5 +25,6 @@ public class DataDirectoryInitializer implements ApplicationListener<Application
         } catch (IOException e) {
             throw new UncheckedIOException("Could not create data folder " + dataDir, e);
         }
+        DataDirectoryLock.acquire(Path.of(dataDir));
     }
 }

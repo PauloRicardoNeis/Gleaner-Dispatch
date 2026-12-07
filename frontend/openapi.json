@@ -300,6 +300,16 @@
           "dispatch-controller"
         ],
         "operationId": "resume_1",
+        "parameters": [
+          {
+            "name": "X-Gleaner-Client",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -329,6 +339,16 @@
           "dispatch-controller"
         ],
         "operationId": "pause_1",
+        "parameters": [
+          {
+            "name": "X-Gleaner-Client",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -791,9 +811,33 @@
     "/api/events": {
       "get": {
         "tags": [
-          "status-controller"
+          "event-controller"
         ],
         "operationId": "events",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -1898,6 +1942,22 @@
       "Status": {
         "type": "object",
         "properties": {
+          "app": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "configDir": {
+            "type": "string"
+          },
+          "dataDir": {
+            "type": "string"
+          },
           "lastTickAt": {
             "type": "string",
             "format": "date-time"
@@ -1991,6 +2051,16 @@
             "type": "string"
           },
           "message": {
+            "type": "string"
+          },
+          "runId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "actor": {
             "type": "string"
           }
         }

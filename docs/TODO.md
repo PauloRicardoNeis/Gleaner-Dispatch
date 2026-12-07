@@ -75,6 +75,16 @@ Legend: `[x]` done, `[~]` built but not yet proven against the real provider or 
 - [~] Gemini usage collector: Gemini CLI's Code Assist quota call with its Google sign-in (see docs/collectors.md); tested against a fake endpoint only
 - [ ] Cloud agent executors (Claude Code on the web, Codex cloud)
 - [x] Asset deliverables: asset tasks run in an empty folder where the agent may write, and the files it leaves go to `outbox/<task>-run-<id>/` (docs/runner.md); proven with a fake agent only
+- [~] Desktop app (`desktop/`, Tauri 2): window and tray around a backend it starts on a bundled
+      Java runtime, or attaches to; see docs/desktop.md for what was run where (the tray and the
+      Windows and macOS windows were never looked at by a person)
+- [~] Desktop notifications (runs, review, usage readings, pauses made elsewhere), each told once
+      across restarts; the decision is tested end to end on all three systems, but no
+      notification was ever seen on screen or clicked
+- [~] Desktop "Start at sign-in" (tray tick box; Run key, launch agent or XDG autostart entry);
+      writing and removing the entry is tested on all three systems, a real sign-in never tried
+- [ ] Desktop updates: wired but off until a signing key and an update address exist (steps in
+      docs/desktop.md, "Updates"; only Paulo can make the key and add the secret)
 - [~] Run as a background service on login (`service/`, see docs/service.md; the Windows scripts were tried with a throw-away copy, the scheduled task was never registered, and the Linux and macOS templates are untried)
 
 ## Known gaps and follow-ups
@@ -119,3 +129,5 @@ dashboard, the command line and a failing run all behaved.
 - [ ] Reading Claude usage every 2 minutes during a run does not hit a rate limit
 - [ ] A week of dry-run decisions looks sensible before switching `gleaner.dispatch.mode` to `live`
 - [ ] Caution numbers, after a week or two of real readings
+- [ ] The desktop app on Windows: install, window, tray, Quit with a run in progress
+      (steps in docs/desktop.md, "First things to try on Windows")

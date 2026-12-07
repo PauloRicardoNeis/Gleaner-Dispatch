@@ -4,7 +4,9 @@ plugins {
 }
 
 group = "com.gleanerdispatch"
-version = "0.1.0-SNAPSHOT"
+// The one version number of the whole project is kept in ../version.json. The desktop app
+// (desktop/tauri.conf.json) reads the same file, so the two can never disagree.
+version = (groovy.json.JsonSlurper().parse(file("../version.json")) as Map<*, *>)["version"] as String
 
 java {
     toolchain {
@@ -36,6 +38,14 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+// Writes META-INF/build-info.properties into the jar, so GET /api/status can say which version runs.
+// The build time is left out: it would change the jar on every build and defeat Gradle's caching.
+springBoot {
+    buildInfo {
+        excludes = setOf("time")
+    }
 }
 
 tasks.withType<Test> {
@@ -88,3 +98,6 @@ tasks.named<ProcessResources>("processResources") {
         into("static")
     }
 }
+
+// The trimmed Java runtime, jar and config the desktop app bundles: see desktop.gradle.kts.
+apply(from = "desktop.gradle.kts")

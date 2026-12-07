@@ -22,6 +22,14 @@ public class GleanerDispatchApplication {
         if (GleanerCli.handles(args)) {
             System.exit(GleanerCli.run(args));
         }
+        if (StdinWatch.wanted(System.getenv(StdinWatch.VARIABLE))) {
+            // Started by the desktop app: end when it goes away (see StdinWatch). System.exit runs
+            // Spring's shutdown hook, which stops running agents and closes the database.
+            StdinWatch.start(System.in, () -> {
+                System.err.println("Standard input closed: the app that started Gleaner Dispatch is gone; shutting down.");
+                System.exit(0);
+            });
+        }
         SpringApplication.run(GleanerDispatchApplication.class, args);
     }
 

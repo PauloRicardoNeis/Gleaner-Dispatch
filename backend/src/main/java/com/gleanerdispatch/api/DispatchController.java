@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -56,12 +57,13 @@ public class DispatchController {
 
     /** Pauses one plan, or everything when no plan is named. Returns the new state. */
     @PostMapping("/api/dispatch/pause")
-    public DispatchStatus pause(@RequestBody(required = false) PauseRequest request) {
+    public DispatchStatus pause(@RequestBody(required = false) PauseRequest request,
+            @RequestHeader(name = Client.HEADER, required = false) String client) {
         String reason = request == null ? null : request.reason();
         if (names(request)) {
-            pauses.pausePlan(request.planId().trim(), reason);
+            pauses.pausePlan(request.planId().trim(), reason, Client.name(client));
         } else {
-            pauses.pauseAll(reason);
+            pauses.pauseAll(reason, Client.name(client));
         }
         return dispatch.status();
     }
@@ -71,11 +73,12 @@ public class DispatchController {
      * one stay paused). Resuming what is not paused changes nothing. Returns the new state.
      */
     @PostMapping("/api/dispatch/resume")
-    public DispatchStatus resume(@RequestBody(required = false) PauseRequest request) {
+    public DispatchStatus resume(@RequestBody(required = false) PauseRequest request,
+            @RequestHeader(name = Client.HEADER, required = false) String client) {
         if (names(request)) {
-            pauses.resumePlan(request.planId().trim());
+            pauses.resumePlan(request.planId().trim(), Client.name(client));
         } else {
-            pauses.resumeAll();
+            pauses.resumeAll(Client.name(client));
         }
         return dispatch.status();
     }

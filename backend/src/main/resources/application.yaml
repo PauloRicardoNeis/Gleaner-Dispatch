@@ -128,7 +128,8 @@ gleaner:
     # The runner launches CLI agents and holds the sign-ins. See docs/runner.md.
     # How many runs may work at the same time; more wait as "queued". (One run per plan is a separate rule.)
     max-concurrent-runs: 2
-    # Stopping a run: ask its processes to stop, wait this long, then kill what is still alive.
+    # Stopping a run kills its processes (frozen first, so none can start another); this is how long
+    # a stop waits for them to be gone.
     kill-grace: PT5S
     # "git" and "gh" search your PATH; full paths also work. gh is only used to open draft pull requests.
     # On Windows these must be real programs (.exe), not .cmd or .bat files: see docs/runner.md.

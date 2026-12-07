@@ -1,0 +1,9 @@
+{
+  "bundle": {
+    "resources": {
+      "resources/runtime/": "runtime/",
+      "resources/backend/": "backend/",
+      "resources/config/": "config/"
+    }
+  }
+}

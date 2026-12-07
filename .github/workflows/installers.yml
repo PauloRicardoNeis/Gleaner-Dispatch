@@ -1,0 +1,136 @@
+name: Installers
+
+# Builds the desktop app's installers on each system and uploads them as artifacts of the run:
+# Windows: a per-user setup.exe (NSIS; no administrator rights; brings WebView2 if missing).
+# Linux: an AppImage and a .deb. macOS: a .dmg (unsigned; see docs/desktop.md).
+# Then installs what it built and runs the end-to-end tests against the installed app, so an
+# installer that leaves out the Java runtime or the jar fails here.
+on:
+  pull_request:
+    paths: [desktop/**, backend/**, frontend/**, config/**, version.json, .github/workflows/installers.yml]
+  workflow_dispatch:
+
+env:
+  # The AppImage tool copies the libraries every program in the app needs. The bundled Java's
+  # libraries find libjvm.so in their own folder at run time, which that tool cannot see; told
+  # to leave it alone, it leaves the runtime as jlink made it.
+  LINUXDEPLOY_EXCLUDED_LIBRARIES: libjvm.so
+
+# A newer push to the same pull request makes an older run of this workflow pointless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            bundles: nsis
+          - os: ubuntu-22.04
+            bundles: appimage,deb
+          - os: macos-latest
+            bundles: app,dmg
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master; the toolchain is named below
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: desktop
+          key: installers
+      - name: Linux libraries for the window and tray
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev xvfb dbus-x11 libfuse2
+
+      - name: Bundled backend (dashboard, jar, trimmed runtime, default config)
+        working-directory: backend
+        run: ./gradlew desktopResources -PwithFrontend
+      - name: Build the installers
+        working-directory: desktop
+        run: |
+          npm ci
+          npx tauri build --bundles ${{ matrix.bundles }} --config tauri.bundle.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: gleaner-dispatch-${{ runner.os }}
+          path: |
+            desktop/target/release/bundle/nsis/*.exe
+            desktop/target/release/bundle/appimage/*.AppImage
+            desktop/target/release/bundle/deb/*.deb
+            desktop/target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          retention-days: 14
+
+      # Install what was built, then run the end-to-end tests against the installed app.
+      - name: Install and test the Windows installer
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Gleaner Dispatch" -Filter 'gleaner-dispatch.exe' -Recurse | Select-Object -First 1
+          if (-not $exe) { Get-ChildItem "$env:LOCALAPPDATA\Gleaner Dispatch" -Recurse | Select-Object -First 50 | ForEach-Object FullName; throw 'gleaner-dispatch.exe was not installed' }
+          $env:GLEANER_E2E_APP = $exe.FullName
+          $env:GLEANER_E2E_RESOURCES = $exe.DirectoryName
+          # What the installer put down, next to what was built: if the backend cannot start,
+          # this tells a damaged or different jar apart from a problem in how it is started.
+          $built = Get-Item resources/backend/gleaner-dispatch.jar
+          $installed = Get-Item (Join-Path $exe.DirectoryName 'backend/gleaner-dispatch.jar')
+          "built:     $($built.Length) bytes $((Get-FileHash $built.FullName).Hash)"
+          "installed: $($installed.Length) bytes $((Get-FileHash $installed.FullName).Hash)"
+          $java = Join-Path $exe.DirectoryName 'runtime/bin/java.exe'
+          & $java -cp $installed.FullName -XshowSettings:properties -version 2>&1 | Select-String 'java.class.path|java.version ='
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead($installed.FullName)
+          "jar entries: $($zip.Entries.Count); launcher: $(($zip.Entries | Where-Object FullName -like '*/launch/JarLauncher.class').FullName)"
+          $zip.Dispose()
+          cargo test --features end-to-end --test app_end_to_end
+      - name: Install and test the .deb
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: |
+          sudo apt-get install -y ./target/release/bundle/deb/*.deb
+          GLEANER_E2E_APP=/usr/bin/gleaner-dispatch GLEANER_E2E_RESOURCES="/usr/lib/Gleaner Dispatch" \
+            dbus-run-session -- xvfb-run -a cargo test --features end-to-end --test app_end_to_end
+      - name: Test the AppImage
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: |
+          image=$(ls target/release/bundle/appimage/*.AppImage)
+          chmod +x "$image"
+          APPIMAGE_EXTRACT_AND_RUN=1 GLEANER_E2E_APP="$PWD/$image" GLEANER_E2E_RESOURCES="/usr/lib/Gleaner Dispatch" \
+            dbus-run-session -- xvfb-run -a cargo test --features end-to-end --test app_end_to_end starts_its_own
+      - name: Install and test the .dmg
+        if: runner.os == 'macOS'
+        working-directory: desktop
+        run: |
+          dmg=$(ls target/release/bundle/dmg/*.dmg)
+          hdiutil attach "$dmg" -nobrowse -mountpoint /tmp/gleaner-dmg
+          cp -R "/tmp/gleaner-dmg/Gleaner Dispatch.app" "$RUNNER_TEMP/"
+          hdiutil detach /tmp/gleaner-dmg
+          GLEANER_E2E_APP="$RUNNER_TEMP/Gleaner Dispatch.app/Contents/MacOS/gleaner-dispatch" \
+          GLEANER_E2E_RESOURCES="$RUNNER_TEMP/Gleaner Dispatch.app/Contents/Resources" \
+            cargo test --features end-to-end --test app_end_to_end

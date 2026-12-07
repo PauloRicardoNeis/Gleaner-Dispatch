@@ -212,7 +212,8 @@ public class RunService {
             String branch = code ? "gleaner/" + task.id() + "-" + id : null;
             runs.setWorkplace(id, branch, code ? paths.worktree().toString() : null, paths.transcript().toString());
             events.append(now, "run_started", "Run %d: task '%s' on %s (plan %s), %s"
-                    .formatted(id, task.id(), executor.id(), executor.planId(), eventWord(trigger)));
+                    .formatted(id, task.id(), executor.id(), executor.planId(), eventWord(trigger)),
+                    EventRepository.Subject.run(id, task.id()));
             return new RunJob(id, task.id(), task.title(), task.kind(), prompt,
                     task.workspace() != null ? task.workspace().repo() : null,
                     task.workspace() != null ? task.workspace().baseBranch() : null,
@@ -352,7 +353,8 @@ public class RunService {
             if (cancel(run.id())) {
                 stopped++;
                 events.append(now, "run_stopped", "Run %d (task '%s' on plan %s): %s on window %s, the limit is %s times the estimate"
-                        .formatted(run.id(), run.taskId(), run.planId(), numbers, window, Percent.text(settings.overrunFactor())));
+                        .formatted(run.id(), run.taskId(), run.planId(), numbers, window, Percent.text(settings.overrunFactor())),
+                        EventRepository.Subject.run(run.id(), run.taskId()));
             } else {
                 stops.remove(run.id());
             }
@@ -450,7 +452,8 @@ public class RunService {
                 log.warn("Run {} ended, but its task could not be updated: {}", runId, e.getMessage());
             }
             events.append(now, "run_finished", "Run %d %s: task '%s' on %s. %s".formatted(
-                    runId, EnumText.of(result.status()), run.taskId(), run.executorId(), message != null ? message : ""));
+                    runId, EnumText.of(result.status()), run.taskId(), run.executorId(), message != null ? message : ""),
+                    EventRepository.Subject.run(runId, run.taskId()));
             log.info("Run {} {}: {}", runId, EnumText.of(result.status()), message);
             return true;
         }));

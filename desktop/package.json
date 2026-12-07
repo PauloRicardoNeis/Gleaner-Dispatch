@@ -1,0 +1,14 @@
+{
+  "name": "gleaner-dispatch-desktop",
+  "private": true,
+  "description": "Only the Tauri command-line tool; the desktop app itself is Rust (see docs/desktop.md).",
+  "scripts": {
+    "tauri": "tauri",
+    "icons": "tauri icon icon.svg -o icons && node scripts/prune-icons.mjs",
+    "build": "tauri build",
+    "dev": "tauri dev"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.0"
+  }
+}

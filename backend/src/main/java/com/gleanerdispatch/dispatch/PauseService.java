@@ -48,7 +48,12 @@ public class PauseService {
      * single plans are kept as they are.
      */
     public Pause pauseAll(String reason) {
-        return pause(Pause.ALL, "everything", reason);
+        return pauseAll(reason, null);
+    }
+
+    /** {@link #pauseAll(String)}, saying who asked for it in the event log (see {@link EventRepository.Event#actor()}). */
+    public Pause pauseAll(String reason, String actor) {
+        return pause(Pause.ALL, "everything", reason, actor);
     }
 
     /**
@@ -57,7 +62,12 @@ public class PauseService {
      * @return false when nothing was paused
      */
     public boolean resumeAll() {
-        return resume(Pause.ALL, "everything");
+        return resumeAll(null);
+    }
+
+    /** {@link #resumeAll()}, saying who asked for it in the event log. */
+    public boolean resumeAll(String actor) {
+        return resume(Pause.ALL, "everything", actor);
     }
 
     /**
@@ -66,8 +76,13 @@ public class PauseService {
      * @throws UnknownPlanException when there is no such plan
      */
     public Pause pausePlan(String planId, String reason) {
+        return pausePlan(planId, reason, null);
+    }
+
+    /** {@link #pausePlan(String, String)}, saying who asked for it in the event log. */
+    public Pause pausePlan(String planId, String reason, String actor) {
         requirePlan(planId);
-        return pause(planId, "plan " + planId, reason);
+        return pause(planId, "plan " + planId, reason, actor);
     }
 
     /**
@@ -75,8 +90,13 @@ public class PauseService {
      * @throws UnknownPlanException when there is no such plan
      */
     public boolean resumePlan(String planId) {
+        return resumePlan(planId, null);
+    }
+
+    /** {@link #resumePlan(String)}, saying who asked for it in the event log. */
+    public boolean resumePlan(String planId, String actor) {
         requirePlan(planId);
-        return resume(planId, "plan " + planId);
+        return resume(planId, "plan " + planId, actor);
     }
 
     /** True when this plan gets no new work: it is paused itself, or everything is. */
@@ -111,7 +131,7 @@ public class PauseService {
         return pauses.findAll();
     }
 
-    private Pause pause(String scope, String what, String reason) {
+    private Pause pause(String scope, String what, String reason, String actor) {
         String cleanReason = reason == null || reason.isBlank() ? null : reason.trim();
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         boolean wasPaused = pauses.find(scope).isPresent();
@@ -120,17 +140,18 @@ public class PauseService {
         int cancelled = runs.cancelBecausePaused(Pause.ALL.equals(scope) ? null : scope);
         String stopped = cancelled == 0 ? "" : "; stopped %d active run(s)".formatted(cancelled);
         if (!wasPaused) {
-            events.append(now, "pause", "paused " + what + (cleanReason == null ? "" : ": " + cleanReason) + stopped);
+            events.append(now, "pause", "paused " + what + (cleanReason == null ? "" : ": " + cleanReason) + stopped,
+                    EventRepository.Subject.by(actor));
         } else if (cancelled > 0) {
-            events.append(now, "pause", what + " is paused" + stopped);
+            events.append(now, "pause", what + " is paused" + stopped, EventRepository.Subject.by(actor));
         }
         return pauses.find(scope).orElseThrow();
     }
 
-    private boolean resume(String scope, String what) {
+    private boolean resume(String scope, String what, String actor) {
         boolean wasPaused = pauses.delete(scope);
         if (wasPaused) {
-            events.append(clock.instant(), "resume", "resumed " + what);
+            events.append(clock.instant(), "resume", "resumed " + what, EventRepository.Subject.by(actor));
         }
         return wasPaused;
     }
