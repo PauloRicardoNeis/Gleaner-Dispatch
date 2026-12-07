@@ -671,9 +671,14 @@ fn request_quit(app: AppHandle) {
             return;
         }
         if let Phase::Running { port } = shell.phase() {
-            let active = Api::new(port, API_TIMEOUT).active_runs().unwrap_or(0);
-            if active > 0 && !confirm_quit(&app, active) {
-                return;
+            let active = Api::new(port, API_TIMEOUT).active_runs();
+            if let Err(e) = &active {
+                log::warn!("could not ask whether a run is in progress: {e}");
+            }
+            if let Some(question) = quit_question(active.ok()) {
+                if !confirm_quit(&app, &question) {
+                    return;
+                }
             }
         }
         if shell.quitting.swap(true, Ordering::SeqCst) {
@@ -687,22 +692,50 @@ fn request_quit(app: AppHandle) {
     });
 }
 
-fn confirm_quit(app: &AppHandle, active: usize) -> bool {
-    open_window(app);
-    let runs = if active == 1 {
-        "A run is".to_string()
-    } else {
-        format!("{active} runs are")
+/// What Quit asks before it stops the backend.
+#[derive(Debug, PartialEq, Eq)]
+struct QuitQuestion {
+    message: String,
+    /// The words on the button that goes ahead.
+    yes: &'static str,
+}
+
+/// The question to ask before quitting, if any. `active` is how many runs are in progress, or
+/// None when the backend could not be asked: then the owner is asked all the same, because a
+/// run that nobody could see would be ended without a word.
+fn quit_question(active: Option<usize>) -> Option<QuitQuestion> {
+    const WHAT_HAPPENS: &str =
+        "Quitting stops the backend, and with it every agent it started: the run ends as \
+         failed (\"interrupted\") and its half-done work stays in its worktree.";
+    let (first, yes) = match active {
+        Some(0) => return None,
+        Some(1) => ("A run is in progress.".to_string(), "Quit and stop the run"),
+        Some(n) => (
+            format!("{n} runs are in progress."),
+            "Quit and stop the run",
+        ),
+        None => (
+            "The backend did not say whether a run is in progress, so one may be.".to_string(),
+            "Quit anyway",
+        ),
     };
+    Some(QuitQuestion {
+        message: format!("{first} {WHAT_HAPPENS}\n\nQuit anyway?"),
+        yes,
+    })
+}
+
+fn confirm_quit(app: &AppHandle, question: &QuitQuestion) -> bool {
+    open_window(app);
     let mut dialog = app
         .dialog()
-        .message(format!(
-            "{runs} in progress. Quitting stops the backend, and with it every agent it started: the run ends as \
-             failed (\"interrupted\") and its half-done work stays in its worktree.\n\nQuit anyway?"
-        ))
+        .message(question.message.as_str())
         .title("Quit Gleaner Dispatch?")
         .kind(MessageDialogKind::Warning)
-        .buttons(MessageDialogButtons::OkCancelCustom("Quit and stop the run".into(), "Keep running".into()));
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            question.yes.into(),
+            "Keep running".into(),
+        ));
     if let Some(window) = app.get_webview_window(WINDOW) {
         dialog = dialog.parent(&window);
     }
@@ -723,5 +756,37 @@ fn explain_tray_once(app: &AppHandle) {
     );
     if let Err(e) = shell.state.update(|state| state.tray_hint_shown = true) {
         log::warn!("could not save {}: {e}", settings::STATE_FILE);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quit_asks_when_a_run_is_in_progress_or_may_be() {
+        assert_eq!(quit_question(Some(0)), None);
+
+        let one = quit_question(Some(1)).unwrap();
+        assert!(
+            one.message.starts_with("A run is in progress."),
+            "{}",
+            one.message
+        );
+        assert_eq!(one.yes, "Quit and stop the run");
+        let three = quit_question(Some(3)).unwrap();
+        assert!(
+            three.message.starts_with("3 runs are in progress."),
+            "{}",
+            three.message
+        );
+
+        // The backend could not be asked: that is not the same as "no run".
+        let unknown = quit_question(None).unwrap();
+        assert!(unknown
+            .message
+            .contains("did not say whether a run is in progress"));
+        assert!(unknown.message.contains("Quitting stops the backend"));
+        assert_eq!(unknown.yes, "Quit anyway");
     }
 }
