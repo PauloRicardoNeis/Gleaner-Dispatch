@@ -20,7 +20,10 @@ import java.util.TreeSet;
  *   FAKE_NOCHANGE  finish fine without touching any file
  *   FAKE_COMMIT    write gleaner-fake.txt and commit it itself, as a real agent may
  *   FAKE_ASSET     write report.md and images/chart.svg (names with spaces and accents too), as an asset run
- *   FAKE_LINK      like FAKE_ASSET, plus a link to a file outside its folder, which must not be delivered
+ *   FAKE_LINK      like FAKE_ASSET, plus a link to a folder outside its own (a junction on Windows, a symbolic
+ *                  link elsewhere, where a link to the file in it is added too); none of that may be delivered
+ *   FAKE_ODDNAME   like FAKE_ASSET, plus a file whose name ends with a space
+ *   FAKE_LINGER    like FAKE_ASSET, but it leaves a child process running when it exits
  *   (anything else) write the prompt to gleaner-fake.txt and leave it uncommitted
  * </pre>
  */
@@ -47,6 +50,8 @@ public final class FakeClaude {
             ```
 
             That is all.""";
+
+    private static final boolean WINDOWS = System.getProperty("os.name").toLowerCase(java.util.Locale.ROOT).contains("win");
 
     private FakeClaude() {
     }
@@ -77,15 +82,31 @@ public final class FakeClaude {
             return;
         } else if (prompt.contains("FAKE_NOCHANGE")) {
             // nothing to do
-        } else if (prompt.contains("FAKE_ASSET") || prompt.contains("FAKE_LINK")) {
+        } else if (prompt.contains("FAKE_ASSET") || prompt.contains("FAKE_LINK") || prompt.contains("FAKE_ODDNAME")
+                || prompt.contains("FAKE_LINGER")) {
             Files.writeString(Path.of("report.md"), "# Report\n\n" + prompt + "\n");
             Files.createDirectories(Path.of("images"));
             Files.writeString(Path.of("images", "chart.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\"/>\n");
             Files.writeString(Path.of("notas de ação.txt"), "ação\n");
             if (prompt.contains("FAKE_LINK")) {
-                Path outside = Path.of("..", "outside-secret.txt").toAbsolutePath().normalize();
-                Files.writeString(outside, "not for the outbox\n");
-                Files.createSymbolicLink(Path.of("secret-link.txt"), outside);
+                Path outside = Files.createDirectories(Path.of("..", "outside-secrets").toAbsolutePath().normalize());
+                Path secret = outside.resolve("secret.txt");
+                Files.writeString(secret, "not for the outbox\n");
+                FileOddities.folderLink(Path.of("linked-folder"), outside);
+                if (!WINDOWS) {
+                    Files.createSymbolicLink(Path.of("secret-link.txt"), secret);
+                }
+            }
+            if (prompt.contains("FAKE_ODDNAME")) {
+                FileOddities.trailingSpaceFile(Path.of("").toAbsolutePath());
+            }
+            if (prompt.contains("FAKE_LINGER")) {
+                Process child = new ProcessBuilder(JavaProgram.command(Sleeper.class))
+                        .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+                // Noted outside its own folder, so the note is not one of the files it delivers.
+                Files.writeString(Path.of("..", "lingering-child.pid"), child.pid() + "\n");
+                // Long enough for the runner to notice the child while this process is still there.
+                Thread.sleep(3000);
             }
         } else if (prompt.contains("FAKE_COMMIT")) {
             Files.writeString(Path.of("gleaner-fake.txt"), prompt);

@@ -45,7 +45,11 @@ public final class ProcessTree {
      * is still alive.
      */
     public static void kill(Process process, Duration grace) {
-        Set<ProcessHandle> all = freeze(process.toHandle());
+        kill(process.toHandle(), grace);
+    }
+
+    private static void kill(ProcessHandle root, Duration grace) {
+        Set<ProcessHandle> all = freeze(root);
         // A frozen process receives the request to stop as soon as it is woken again.
         all.forEach(ProcessHandle::destroy);
         signal("CONT", all);
@@ -60,6 +64,49 @@ public final class ProcessTree {
         all.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
         if (WINDOWS) {
             sweep(all);
+        }
+    }
+
+    /**
+     * What a running process has started, as far as looking now and then can tell, so that
+     * whatever it leaves running when it ends can still be stopped. Once a process has ended, Linux
+     * and macOS no longer know which processes it started; they have to be noted while it runs.
+     *
+     * <p>This is a best effort, not a fence: a process whose starter ended before any look saw
+     * it is not known here and survives. (Windows still lists what the ended process itself
+     * started, so there the gap is only further down the tree.) Not safe for use by several threads.
+     */
+    public static final class Offspring {
+
+        private final ProcessHandle root;
+        private final Set<ProcessHandle> seen = new LinkedHashSet<>();
+
+        public Offspring(Process process) {
+            this.root = process.toHandle();
+        }
+
+        /** Notes the processes that exist right now. Meant to be called every moment or so while the process runs. */
+        public void look() {
+            // A handle is a process id together with its start time, so a later process that gets the same id is not mistaken for it.
+            seen.removeIf(process -> !process.isAlive());
+            root.descendants().forEach(seen::add);
+        }
+
+        /**
+         * Stops every noted process that is still running, each with everything it started, the
+         * way {@link ProcessTree#kill} does. For after the process itself has ended.
+         *
+         * @return how many were still running
+         */
+        public int killLeftovers(Duration grace) {
+            look(); // Windows still knows what an ended process started
+            List<ProcessHandle> alive = seen.stream().filter(ProcessHandle::isAlive).toList();
+            for (ProcessHandle process : alive) {
+                if (process.isAlive()) { // it may have been started by one before it in the list, and died with that
+                    ProcessTree.kill(process, grace);
+                }
+            }
+            return alive.size();
         }
     }
 

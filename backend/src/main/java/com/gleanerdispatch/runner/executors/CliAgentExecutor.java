@@ -5,9 +5,10 @@ import static com.gleanerdispatch.runner.executors.Transcript.details;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -20,6 +21,7 @@ import com.gleanerdispatch.runner.Programs;
 import com.gleanerdispatch.runner.RunContext;
 import com.gleanerdispatch.runner.RunJob;
 import com.gleanerdispatch.runner.RunResult;
+import com.gleanerdispatch.runner.RunStatus;
 import com.gleanerdispatch.runner.RunStoppedException;
 import com.gleanerdispatch.runner.RunnerProperties;
 import com.gleanerdispatch.runner.executors.RunnerTools.StepFailed;
@@ -44,6 +46,11 @@ import com.gleanerdispatch.runner.executors.RunnerTools.StepFailed;
  *
  * <p><b>Chat tasks</b> (delivery file): run the agent in an empty scratch folder, and write
  * its final answer to {@code <data-dir>/outbox/<task-id>-run-<id>.md}.
+ *
+ * <p><b>Asset tasks</b> (kind asset): run the agent in an empty scratch folder where it may
+ * write, and copy the files it left to {@code <data-dir>/outbox/<task-id>-run-<id>/}
+ * ({@link AssetFiles} reads the folder, {@link AssetDelivery} copies). The scratch folder is
+ * deleted only once that worked, or when it holds nothing to keep.
  *
  * <p>The agent's process gets a short list of environment variables instead of the daemon's
  * whole environment. What the settings put on its command line is checked against the agent's
@@ -360,32 +367,30 @@ abstract class CliAgentExecutor implements AgentExecutor {
                     .formatted(agentName(), agent.effort(), outboxFile, agent.warning()), outboxFile.toString(), null,
                     agent.exitCode());
         } finally {
-            deleteRecursively(scratch);
+            FileTrees.delete(scratch);
         }
     }
 
     // ---------------------------------------------------------------- asset tasks
 
-    /** An asset run that leaves more than this many files, or more bytes than this, is not delivered. */
-    static final int ASSET_MAX_FILES = 200;
-    static final long ASSET_MAX_BYTES = 500L * 1024 * 1024;
-
     /**
-     * Runs the agent in an empty scratch folder where it may write, then moves the files it left
+     * Runs the agent in an empty scratch folder where it may write, then copies the files it left
      * there to {@code outbox/<task>-run-<id>/}. Its final message, if any, goes next to that
      * folder as {@code <task>-run-<id>.md}. Links are never followed or delivered: one could point
-     * at a file anywhere on this computer. When the files cannot be delivered, the scratch folder
-     * is kept so nothing the agent made is lost.
+     * at a file anywhere on this computer ({@link AssetFiles}).
+     *
+     * <p>One rule decides what becomes of the scratch folder, however the run ends (delivered,
+     * failed, cancelled, out of time, or with an error nobody foresaw): <b>it is deleted only
+     * after its files were delivered, or when it holds no file to keep.</b> In every other case
+     * it stays, and the run's message and transcript say where it is.
      */
     private RunResult runAssetTask(RunJob job, RunContext context, Transcript transcript) throws Exception {
         Path scratch = job.paths().scratch();
-        Path note = job.paths().outboxFile();
-        Path folder = assetFolder(note);
         if (Files.exists(scratch) && !isEmptyFolder(scratch)) {
             return RunResult.failed("The scratch folder " + scratch + " is not empty; remove it and try again.");
         }
         Files.createDirectories(scratch);
-        boolean keepScratch = false;
+        boolean delivered = false;
         try {
             AgentOutcome agent;
             try {
@@ -394,54 +399,77 @@ abstract class CliAgentExecutor implements AgentExecutor {
                 return RunResult.failed(e.getMessage());
             }
             if (!agent.ok()) {
-                keepScratch = !isEmptyFolder(scratch);
-                return RunResult.failed(agent.failure() + (keepScratch ? " What it made is kept in " + scratch + "." : ""),
+                return RunResult.failed(agent.failure() + (holdsFiles(scratch) ? " What it made is kept in " + scratch + "." : ""),
                         null, agent.exitCode());
             }
-            AssetFiles found = AssetFiles.list(scratch);
+            RunResult result = deliverAssets(job, agent, transcript);
+            delivered = result.status() == RunStatus.SUCCEEDED;
+            return result;
+        } finally {
+            // Also reached when the run was stopped or something threw: the rule above still decides.
+            if (delivered || !holdsFiles(scratch)) {
+                FileTrees.delete(scratch);
+            } else {
+                transcript.event("scratch_kept", details("folder", scratch.toString()));
+            }
+        }
+    }
+
+    /**
+     * The delivery half of an asset run, after the agent finished fine. Anything but a success
+     * means nothing reached the outbox and the scratch folder still holds every file.
+     */
+    private RunResult deliverAssets(RunJob job, AgentOutcome agent, Transcript transcript) {
+        Path scratch = job.paths().scratch();
+        Path note = job.paths().outboxFile();
+        Path folder = assetFolder(note);
+        AssetFiles found;
+        try {
+            found = AssetFiles.collect(scratch, AssetFiles.Limits.DEFAULT);
+            if (found.overLimit()) {
+                return RunResult.failed("%s made more than an asset run may deliver (%s), so nothing was delivered. The files are kept in %s."
+                        .formatted(agentName(), AssetFiles.Limits.DEFAULT.describe(), scratch), null, agent.exitCode());
+            }
             if (found.files().isEmpty()) {
                 return RunResult.failed(agentName() + " made no files, so there is nothing to deliver."
-                        + found.skippedNote() + agent.warning(), null, agent.exitCode());
+                        + found.leftOutNote() + agent.warning(), null, agent.exitCode());
             }
-            if (found.files().size() > ASSET_MAX_FILES || found.bytes() > ASSET_MAX_BYTES) {
-                keepScratch = true;
-                return RunResult.failed("%s made %d file(s), %d bytes in all, more than an asset run may deliver (%d files, %d bytes). They are kept in %s."
-                        .formatted(agentName(), found.files().size(), found.bytes(), ASSET_MAX_FILES, ASSET_MAX_BYTES, scratch),
-                        null, agent.exitCode());
-            }
-            if (Files.exists(folder)) {
-                keepScratch = true;
+            if (Files.exists(folder, LinkOption.NOFOLLOW_LINKS)) {
                 return RunResult.failed("The outbox folder " + folder + " already exists; the files are kept in " + scratch + ".",
                         null, agent.exitCode());
             }
-            Files.createDirectories(folder.getParent());
-            Path staging = Files.createTempDirectory(folder.getParent(), ".incoming-");
+            AssetDelivery.deliver(found, folder);
+        } catch (IOException | InvalidPathException e) {
+            // A full disk, a path that cannot be made, a file name this system cannot handle: the work is still in scratch.
+            return RunResult.failed("The files %s made could not be delivered: %s Nothing reached the outbox; the files are kept in %s."
+                    .formatted(agentName(), sentence(e), scratch), null, agent.exitCode());
+        }
+        List<String> names = found.files().stream().map(found::name).toList();
+        transcript.event("delivered", details("folder", folder.toString(), "files", names));
+        String noteProblem = "";
+        String answer = agent.answer() == null ? "" : agent.answer().strip();
+        if (!answer.isEmpty()) {
             try {
-                for (Path file : found.files()) {
-                    Path target = staging.resolve(scratch.relativize(file).toString());
-                    Files.createDirectories(target.getParent());
-                    Files.copy(file, target, java.nio.file.LinkOption.NOFOLLOW_LINKS);
-                }
-                // The folder appears whole or not at all.
-                Files.move(staging, folder, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-            } catch (IOException e) {
-                deleteRecursively(staging);
-                keepScratch = true;
-                throw e;
-            }
-            String answer = agent.answer() == null ? "" : agent.answer().strip();
-            if (!answer.isEmpty()) {
                 Files.writeString(note, answer + "\n", StandardCharsets.UTF_8);
+            } catch (IOException | InvalidPathException e) {
+                // The files are what was asked for and they arrived; the note is an extra.
+                noteProblem = " Its closing message could not be written to " + note + ".";
             }
-            transcript.event("delivered", details("folder", folder.toString(), "files",
-                    found.files().stream().map(f -> scratch.relativize(f).toString().replace('\\', '/')).toList()));
-            return RunResult.succeeded("%s finished%s. %d file(s) in %s.%s%s".formatted(agentName(), agent.effort(),
-                    found.files().size(), folder, found.skippedNote(), agent.warning()), folder.toString(), null,
-                    agent.exitCode());
-        } finally {
-            if (!keepScratch) {
-                deleteRecursively(scratch);
-            }
+        }
+        return RunResult.succeeded("%s finished%s. %d file(s) in %s.%s%s%s".formatted(agentName(), agent.effort(),
+                names.size(), folder, found.leftOutNote(), noteProblem, agent.warning()), folder.toString(), null,
+                agent.exitCode());
+    }
+
+    /**
+     * True when the scratch folder holds a file that would be lost with it. When that cannot be
+     * found out, the answer is yes: keeping a folder costs nothing, deleting work does.
+     */
+    private static boolean holdsFiles(Path scratch) {
+        try {
+            return AssetFiles.collect(scratch, AssetFiles.Limits.DEFAULT).holdsFiles();
+        } catch (IOException | RuntimeException e) {
+            return Files.exists(scratch, LinkOption.NOFOLLOW_LINKS);
         }
     }
 
@@ -458,35 +486,15 @@ abstract class CliAgentExecutor implements AgentExecutor {
     }
 
     /**
-     * The regular files an asset run left, in a stable order, and what was left out: links
-     * (never followed) and anything else that is not a plain file.
+     * An exception as a sentence of its own. The file system's exceptions carry only a path as
+     * their message, so their name is put in front: "FileAlreadyExistsException: /data/outbox."
      */
-    record AssetFiles(List<Path> files, long bytes, List<String> skipped) {
-
-        static AssetFiles list(Path folder) throws IOException {
-            List<Path> files = new ArrayList<>();
-            List<String> skipped = new ArrayList<>();
-            long bytes = 0;
-            try (Stream<Path> walk = Files.walk(folder)) { // does not follow links
-                for (Path path : walk.sorted().toList()) {
-                    if (path.equals(folder) || Files.isDirectory(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-                        continue;
-                    }
-                    if (Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-                        files.add(path);
-                        bytes += Files.size(path);
-                    } else {
-                        skipped.add(folder.relativize(path).toString().replace('\\', '/'));
-                    }
-                }
-            }
-            return new AssetFiles(List.copyOf(files), bytes, List.copyOf(skipped));
-        }
-
-        String skippedNote() {
-            return skipped.isEmpty() ? "" : " Left out (links and other special files are never delivered): "
-                    + String.join(", ", skipped) + ".";
-        }
+    private static String sentence(Exception e) {
+        boolean plain = e.getClass() == IOException.class;
+        String name = e.getClass().getSimpleName();
+        String message = e.getMessage() == null || e.getMessage().isBlank() ? name
+                : plain ? e.getMessage() : name + ": " + e.getMessage();
+        return message.endsWith(".") || message.endsWith("?") ? message : message + ".";
     }
 
     // ---------------------------------------------------------------- the agent's process
@@ -551,23 +559,6 @@ abstract class CliAgentExecutor implements AgentExecutor {
             return Path.of(System.getProperty("user.home"), path.substring(1));
         }
         return Path.of(path);
-    }
-
-    private static void deleteRecursively(Path folder) {
-        if (!Files.exists(folder)) {
-            return;
-        }
-        try (Stream<Path> walk = Files.walk(folder)) {
-            walk.sorted(Comparator.reverseOrder()).forEach(path -> {
-                try {
-                    Files.deleteIfExists(path);
-                } catch (IOException e) {
-                    // left behind; it is an empty scratch folder at worst
-                }
-            });
-        } catch (IOException e) {
-            // same
-        }
     }
 
     private static String join(String summary, List<String> notes) {
