@@ -85,6 +85,8 @@ Legend: `[x]` done, `[~]` built but not yet proven against the real provider or 
 - [x] The dashboard's API types were not regenerated after slice 7 (new optional run fields, `/api/estimates`)
 - [x] Any field of a task can be edited through the API, the command line and the dashboard (`PATCH /api/tasks/{id}`)
 - [x] Dashboard: "why now" of a run comes from the run id on its dispatch decision, and a run says whether it was started by hand
+- [x] Dashboard: automated accessibility checks (axe-core, WCAG 2.2 A/AA) of every page in CI; frontend/a11y/README.md
+- [ ] Dashboard: accessibility checks a machine cannot do (screen reader reading order, keyboard-only use, 200 % zoom) were never done
 - [ ] Dashboard: Storybook entries and visual regression tests (step 10 of the UI implementation plan)
 - [x] Windows: the runner starts and stops programs correctly (program lookup, argument quoting, batch files,
       environment names, killing the process tree), all backend tests run on Windows, and so does the `npm.cmd` build step

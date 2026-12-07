@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
 import { usePauseChange } from "../../api/dispatchQueries";
 import { useModel } from "../../api/useModel";
-import { AppActionsContext, G_ALONE_EVENT, isTyping, PAGE_KEYS, type AppActions } from "./actions";
+import { AppActionsContext, G_ALONE_EVENT, isDialogOpen, isTyping, PAGE_KEYS, type AppActions } from "./actions";
 import { CommandSearch } from "./CommandSearch";
 import { RecordReading } from "./RecordReading";
 import { TopBar } from "./TopBar";
@@ -51,7 +51,7 @@ export function AppFrame() {
         setSearchOpen((open) => !open);
         return;
       }
-      if (event.metaKey || event.ctrlKey || event.altKey || isTyping(event) || document.querySelector("[role=dialog]")) {
+      if (event.metaKey || event.ctrlKey || event.altKey || isTyping(event) || isDialogOpen()) {
         return;
       }
       const key = event.key.toLowerCase();
