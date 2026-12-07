@@ -50,6 +50,14 @@ springBoot {
 
 tasks.withType<Test> {
     useJUnitPlatform()
+    // CI shows only this console output (its reports cannot always be downloaded), so print the
+    // whole failure: the message, causes and stack, not just the assertion's line number.
+    testLogging {
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        showCauses = true
+        showStackTraces = true
+    }
 }
 
 // `./gradlew bootRun` runs from this folder, so ../config and ../data point at the repo root folders.

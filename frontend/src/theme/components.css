@@ -305,7 +305,7 @@
   color: var(--g-acc);
 }
 .g-stat-value[data-tone="dim"] {
-  color: var(--g-dim);
+  color: var(--g-dim-text);
 }
 .g-stat-note {
   font-size: 12px;
@@ -426,7 +426,7 @@ button.g-tr {
 button.g-tr:hover {
   background: rgba(var(--g-ov-rgb), 0.03);
 }
-.g-tr[aria-selected="true"] {
+.g-tr[aria-current="true"] {
   background: rgba(var(--g-acc-rgb), 0.09);
   box-shadow: inset 2px 0 0 var(--g-acc);
 }
@@ -678,4 +678,12 @@ button.g-tr:hover {
   .g-statusbar {
     display: none;
   }
+}
+
+/* Scrolling panes take keyboard focus (to scroll with the arrow keys); show where it is. */
+.g-main:focus-visible,
+.s-scroll:focus-visible,
+.cs-list:focus-visible {
+  outline: 1px solid var(--g-acc);
+  outline-offset: -1px;
 }

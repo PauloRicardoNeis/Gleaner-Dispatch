@@ -1,0 +1,35 @@
+name: Accessibility
+
+# Opens every page of the dashboard on the demo data, at desktop and phone size, and runs
+# axe-core (the automated WCAG 2.2 A/AA checker) on it. See frontend/a11y/README.md.
+on:
+  push:
+    branches: [main]
+    paths: [frontend/**, .github/workflows/accessibility.yml]
+  pull_request:
+    paths: [frontend/**, .github/workflows/accessibility.yml]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  axe:
+    runs-on: ubuntu-latest
+    # The Playwright container has the browser that matches @playwright/test in package.json.
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --ipc=host
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      # The script names its config (playwright.a11y.config.ts); never call a bare `playwright test`.
+      - run: npm run a11y

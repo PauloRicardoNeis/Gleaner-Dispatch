@@ -29,6 +29,8 @@ export function sourceLabel(source: UsageSample["source"]): string {
       return "CLI";
     case "LOGS":
       return "local logs";
+    case "STATUSLINE":
+      return "Claude Code status line";
     case "OWN_RUNS":
       return "own runs";
     case "MANUAL":

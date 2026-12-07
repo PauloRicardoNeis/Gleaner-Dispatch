@@ -57,7 +57,7 @@
   white-space: pre-wrap;
 }
 .r-out-label {
-  color: var(--g-dim);
+  color: var(--g-dim-text);
 }
 .r-output [data-kind="assistant"] {
   color: var(--g-text);
@@ -100,7 +100,7 @@
   width: 96px;
   flex: none;
   font-size: 11px;
-  color: var(--g-dim);
+  color: var(--g-dim-text);
   padding-top: 2px;
 }
 .r-tr-text {

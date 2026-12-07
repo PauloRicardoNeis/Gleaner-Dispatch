@@ -24,16 +24,19 @@ import com.gleanerdispatch.store.UsageWindowRepository;
 @EnableConfigurationProperties(CollectorsProperties.class)
 public class CollectorsConfiguration {
 
-    /** Claude: the OAuth usage endpoint. (Parsing {@code claude /usage} would be the next fallback; not built.) */
+    /** Claude: first the OAuth usage endpoint, then what Claude Code's status line last reported. */
     @Bean
     @ConditionalOnProperty(name = "gleaner.collectors.claude.enabled", havingValue = "true")
     ProviderCollector claudeCollector(CollectorsProperties properties, PlanRepository plans,
-            UsageWindowRepository windows, EventRepository events, Clock clock) {
+            UsageWindowRepository windows, EventRepository events, ClaudeStatusLine statusLine, Clock clock) {
         CollectorsProperties.Claude config = properties.claude();
         ClaudeCredentials credentials = new ClaudeCredentials(expandHome(config.credentialsFile()),
                 ClaudeCredentials.defaultKeychainCommand(config.keychainService()));
-        List<UsageSource> sources = List.of(
-                new ClaudeOauthUsageSource(config.baseUrl(), credentials, config.userAgent(), config.timeout(), clock));
+        List<UsageSource> sources = new ArrayList<>();
+        sources.add(new ClaudeOauthUsageSource(config.baseUrl(), credentials, config.userAgent(), config.timeout(), clock));
+        if (config.statuslineEnabled()) {
+            sources.add(new ClaudeStatusLineSource(statusLine, config.statuslineMaxAge(), clock));
+        }
         return new ProviderCollector("claude", "anthropic", sources, plans, windows, events, clock);
     }
 
@@ -50,6 +53,18 @@ public class CollectorsConfiguration {
             sources.add(new CodexSessionLogSource(home, config.logsMaxAge(), clock));
         }
         return new ProviderCollector("codex", "openai", sources, plans, windows, events, clock);
+    }
+
+    /** Gemini: the Code Assist quota call that Gemini CLI makes, with Gemini CLI's sign-in. */
+    @Bean
+    @ConditionalOnProperty(name = "gleaner.collectors.gemini.enabled", havingValue = "true")
+    ProviderCollector geminiCollector(CollectorsProperties properties, PlanRepository plans,
+            UsageWindowRepository windows, EventRepository events, Clock clock) {
+        CollectorsProperties.Gemini config = properties.gemini();
+        GeminiCredentials credentials = new GeminiCredentials(expandHome(config.credentialsFile()));
+        List<UsageSource> sources = List.of(new GeminiQuotaSource(config.baseUrl(), credentials, config.project(),
+                System::getenv, config.userAgent(), config.timeout(), clock));
+        return new ProviderCollector("gemini", "google", sources, plans, windows, events, clock);
     }
 
     /** Turns {@code ~/x} into {@code /home/you/x}; Java does not do this by itself. */

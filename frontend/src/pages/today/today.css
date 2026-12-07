@@ -87,7 +87,7 @@
   font-weight: 700;
   font-size: 52px;
   line-height: 1.1;
-  color: var(--g-dim);
+  color: var(--g-dim-text);
 }
 .t-big[data-ripe] {
   color: var(--g-acc);
