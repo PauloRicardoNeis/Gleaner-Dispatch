@@ -75,6 +75,20 @@ export function budgetSentence(plan: PlanDispatch): string {
   return `Tasks may use up to ${formatPercent(budget)} of ${windowName} now.`;
 }
 
+/**
+ * The "Why now" line of a run, from the dispatcher decision that started it. The backend records
+ * the run's id on that decision, so the match is exact. A run that no decision names was started
+ * by hand ("Run now"), before decisions recorded their run, or so long ago that its decision has
+ * been deleted; nothing is guessed from times.
+ */
+export function whyNow(decision: DispatchDecision | null | undefined): string {
+  if (decision == null) {
+    return "no dispatcher decision names this run: started by hand, or before decisions recorded their run";
+  }
+  const reason = decision.reason?.trim() ?? "";
+  return reason !== "" ? reason : "ripe quota was open and it was next in line";
+}
+
 /** The decisions of one dispatcher pass. */
 export interface DecisionTick {
   tick: number;

@@ -612,6 +612,8 @@ export interface components {
             spendableBefore?: number;
             /** Format: double */
             estimatePercent?: number;
+            /** Format: int64 */
+            runId?: number;
         };
         DispatchStatus: {
             /** @enum {string} */
@@ -1422,6 +1424,7 @@ export interface operations {
         parameters: {
             query?: {
                 since?: string;
+                runId?: number;
                 limit?: number;
             };
             header?: never;

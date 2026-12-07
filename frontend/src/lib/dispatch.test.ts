@@ -1,7 +1,7 @@
 // Unit tests for the dispatch helpers. Run with `npm test`.
 import { describe, expect, it } from "vitest";
 import type { DispatchDecision } from "../api/client";
-import { budgetSentence, decisionSentence, groupByTick, modeLabel } from "./dispatch";
+import { budgetSentence, decisionSentence, groupByTick, modeLabel, whyNow } from "./dispatch";
 
 describe("decisionSentence", () => {
   it("describes a task that would run in dry-run mode", () => {
@@ -93,5 +93,18 @@ describe("modeLabel", () => {
     expect(modeLabel("DRY_RUN")).toBe("Dry run");
     expect(modeLabel("LIVE")).toBe("Live");
     expect(modeLabel(undefined)).toBe("Unknown mode");
+  });
+});
+
+describe("whyNow", () => {
+  it("gives the reason of the decision that started the run", () => {
+    const decision: DispatchDecision = { id: 7, decision: "LAUNCHED", runId: 3, reason: "first executor in route 'code-default'" };
+    expect(whyNow(decision)).toBe("first executor in route 'code-default'");
+    expect(whyNow({ ...decision, reason: " " })).toBe("ripe quota was open and it was next in line");
+  });
+
+  it("does not guess when no decision names the run", () => {
+    expect(whyNow(null)).toContain("no dispatcher decision names this run");
+    expect(whyNow(undefined)).toContain("started by hand");
   });
 });

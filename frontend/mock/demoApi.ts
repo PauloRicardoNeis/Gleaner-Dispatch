@@ -150,7 +150,10 @@ function buildState(start: number) {
   return {
     tick,
     plans,
-    dispatch: { mode: "DRY_RUN", paused: false, lastDecisionAt: iso(tick), plans: dispatchPlans, decisions: [] as Json[] },
+    dispatch: { mode: "DRY_RUN", paused: false, lastDecisionAt: iso(tick), plans: dispatchPlans, decisions: [
+      // The decision that started run 3; runs 1 and 2 have none (started by hand, or before decisions named their run).
+      { id: 7, tick: 41, at: iso(start - 99 * MIN), mode: "LIVE", taskId: "dead-code-web", taskTitle: "Find dead code in the web module", executorId: "claude-code-local", planId: "claude-max", decision: "LAUNCHED", reason: "first executor in route 'claude-first'", spendableBefore: 12.5, estimatePercent: 7, runId: 3 },
+    ] as Json[] },
     tasks,
     estimates,
     runs,
@@ -220,7 +223,10 @@ function handle(state: State, method: string, path: string, query: URLSearchPara
   if (method === "GET") {
     if (path === "/api/status") return [200, { lastTickAt: state.tick ? new Date(state.tick).toISOString() : null, plans: state.plans }];
     if (path === "/api/dispatch") return [200, state.dispatch];
-    if (path === "/api/dispatch/decisions") return [200, state.dispatch.decisions];
+    if (path === "/api/dispatch/decisions") {
+      const runId = query.get("runId");
+      return [200, runId == null ? state.dispatch.decisions : state.dispatch.decisions.filter((d) => String(d.runId) === runId)];
+    }
     if (path === "/api/tasks") return [200, state.tasks.filter((t) => t.status !== "REMOVED")];
     if (path === "/api/estimates") return [200, state.estimates];
     if (path === "/api/routes") return [200, state.routes];
@@ -292,7 +298,12 @@ function handle(state: State, method: string, path: string, query: URLSearchPara
     if ((m = path.match(/^\/api\/tasks\/([^/]+)$/)) && method === "PATCH") {
       const t = find(decodeURIComponent(m[1]!));
       if (t == null) return [404, { detail: "No such task" }];
-      t.rank = body.rank;
+      if (t.status === "RUNNING") return [409, { detail: `Cannot edit task '${t.id}' while it runs.` }];
+      // A rough JSON Merge Patch: null takes a field away, words come back in upper case as from the backend.
+      for (const [key, value] of Object.entries(body)) {
+        if (value == null) delete t[key];
+        else t[key] = ["kind", "tier", "delivery"].includes(key) ? String(value).toUpperCase() : typeof value === "object" ? { ...(t[key] as Json | undefined), ...(value as Json) } : value;
+      }
       return [200, t];
     }
     if ((m = path.match(/^\/api\/runs\/(\d+)\/cancel$/))) {

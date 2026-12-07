@@ -214,6 +214,12 @@ class LiveDispatchRunsTest {
         Run started = runs.recent(10).get(0);
         assertThat(runs.recent(10)).hasSize(1);
         assertThat(started.taskId()).isEqualTo("write-tests");
+        // The decision names the run it started; the skipped one names none.
+        assertThat(first.get(0).runId()).isEqualTo(started.id());
+        assertThat(first.get(1).runId()).isNull();
+        assertThat(dispatch.decisions(null, started.id(), 10)).singleElement()
+                .satisfies(decision -> assertThat(decision.taskId()).isEqualTo("write-tests"));
+        assertThat(dispatch.decisions(null, started.id() + 1000, 10)).isEmpty();
         assertThat(started.estimatePercent()).isEqualTo(6.0);
         assertThat(started.costWindowId()).isEqualTo(FIVE_HOUR);
         assertThat(eventsOfType("run_started")).singleElement().asString().endsWith(", dispatched");
@@ -417,6 +423,13 @@ class LiveDispatchRunsTest {
         Run run = awaitEnd(runs.recent(1).get(0).id());
         assertThat(run.taskId()).isEqualTo("next-one");
         assertThat(run.estimatePercent()).isEqualTo(4.0);
+
+        // The dashboard asks for the decision behind a run by the run's id.
+        mvc.perform(get("/api/dispatch/decisions").param("runId", String.valueOf(run.id())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].runId").value((int) run.id()))
+                .andExpect(jsonPath("$[0].reason").value(decision.reason()));
     }
 
     @Test
