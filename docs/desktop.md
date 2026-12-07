@@ -22,7 +22,10 @@ It talks to the backend only over HTTP on 127.0.0.1, like the dashboard and the 
 The app keeps its config and data in a folder of its own, its **home**. It is created on the
 first start, and the default config (the repository's `config/`, carried inside the app) is
 copied into it. Files already there are never overwritten, and once `config/plans.yaml` exists
-nothing is copied again, even if you delete an example.
+nothing is copied again, even if you delete an example. A copy that was cut short (a crash, a
+power cut) is finished on the next start: while it is under way there is a folder
+`config/.first-start-copy`, each file is put in place whole, and the folder goes when the last
+file is in.
 
 | System | Home |
 | --- | --- |
@@ -36,6 +39,7 @@ In the home:
 | --- | --- |
 | `config/` | `plans.yaml`, `routes.yaml`, `tasks/`, exactly as in the repository. Edit them here. |
 | `data/` | The database, transcripts, worktrees, outbox, as in the repository's `data/`. |
+| `data/backend.lock` | Held by the running backend, so a second one cannot use the same data folder (see "Next to a copy started by hand or by service/"). Empty; leave it. |
 | `data/logs/backend.log` | Everything the backend prints. Capped at 5 MB; the previous 5 MB are in `backend.log.1`. |
 | `data/logs/desktop.log` | What the shell itself decided and what went wrong (1 MB, same rule). |
 | `desktop-settings.json` | The shell's settings (see "Settings"). |
@@ -43,7 +47,8 @@ In the home:
 
 **`GLEANER_HOME`** set in your environment wins: the app then uses that folder instead, for
 example your clone of the repository. `GLEANER_CONFIG_DIR` and `GLEANER_DATA_DIR` move one folder
-each, as they do for the backend. `GLEANER_PORT` sets the port. Any other backend setting can be
+each, as they do for the backend. A relative path in any of the three is read against the folder
+the app was started in, and the backend is given the full paths. `GLEANER_PORT` sets the port. Any other backend setting can be
 given the same way (see "Settings" in [service.md](service.md)), for example
 `GLEANER_DISPATCH_MODE=live`; the backend the app starts gets the app's environment.
 
@@ -70,8 +75,8 @@ given the same way (see "Settings" in [service.md](service.md)), for example
 | Notifications ▸ | One tick box per kind of notification (see "Notifications"). Unticking one stops that kind; the choice is saved in `desktop-settings.json`. |
 | Check for updates… | Only there once updates are switched on (see "Updates"); today it is not shown. |
 | Start at sign-in | When ticked, the app starts when you sign in, hidden in the tray (it runs with `--hidden`, so no window opens). See "Start at sign-in". |
-| Open log folder | The folder with `backend.log` and `desktop.log` (for an attached copy, that copy's own log folder when it says where it is). |
-| Open config folder | The folder with `plans.yaml` (same rule). |
+| Open log folder | The app's own folder with `backend.log` and `desktop.log`. When the window shows a copy started elsewhere that keeps its logs in another folder, the folder is not opened: a message says where that copy says it is. The app opens only folders it worked out itself, never a path some program on the port names. |
+| Open config folder | The app's own folder with `plans.yaml` (same rule). |
 | Quit Gleaner Dispatch | Stops the backend the app started, then ends the app. See "Quitting". |
 
 ## Notifications
@@ -82,14 +87,17 @@ The app reads the backend's event log every 15 seconds and shows a system notifi
 | --- | --- | --- |
 | When a run finishes | A run ends: "Run finished" (succeeded), "Run failed", or "Run ended: …" (stopped another way), with the task's title. | That run's page. |
 | When a task waits for review | A task is added that waits for your review (an agent filed it, or `needs_review` is on). | The Backlog, with that task selected. |
-| When a usage reading breaks or recovers | A usage reading starts failing, or works again. A reading that keeps failing is told once, not every 15 minutes. | Plans. |
+| When a usage reading breaks or recovers | A usage reading starts failing, or works again. A reading that keeps failing is told once while the app runs, not every 15 minutes; if it still fails after the app is started again, it is told once more. | Plans. |
 | When dispatch is paused or resumed elsewhere | "Pause everything" was switched from the dashboard, the command line, another program, or by the backend itself. Not when you did it from the tray. | Today. |
 
 Each event is told once, also across restarts: the app saves the last event it has handled in
 `desktop-state.json` (one number per backend, by its data folder) before showing anything. The
 first time the app meets a backend it starts after that backend's newest event, so old history is
 not replayed. What happened while the app was closed is shown when it starts again; if that is
-more than four things, you get the three newest and one "N more things happened".
+more than four things, you get the three newest and one "N more things happened". If a backend's
+database is replaced by a shorter one (deleted, or restored from a copy), the app notices when
+that backend comes back, because the newest event is now older than the one it remembers, and
+starts after the newest event again.
 
 How the backend says who paused: every request from the app, the dashboard and the command line
 carries a header `X-Gleaner-Client: desktop`, `dashboard` or `cli`, and the event log keeps it as
@@ -142,7 +150,8 @@ Do not use this together with the scripts in `service/`: see [service.md](servic
 You can edit it while the app is closed. The app writes it in one step (to a scratch file that
 then replaces it), keeps fields it does not know, and if the file is damaged it is renamed to
 `desktop-settings.json.damaged` and the defaults are used. `desktop-state.json` follows the same
-rules and holds what the app remembers for itself; there is no reason to edit it.
+rules and holds what the app remembers for itself (that it has explained the tray, and where it
+is in each backend's event log); there is no reason to edit it.
 
 ## Quitting
 
@@ -150,12 +159,14 @@ Quit stops the backend the app started **together with everything it started**: 
 shells, their build tools. First gently (the backend is asked to shut down and stops its own
 agents; it gets 25 seconds), then by force. If a run is in progress, the window opens and asks
 first, because stopping the backend ends that run: it is marked failed ("interrupted") on the
-next start, and its half-done work stays in its worktree.
+next start, and its half-done work stays in its worktree. If the backend does not answer the
+question whether a run is in progress, the app asks too, and says that it could not find out.
 
 A backend the app did not start (see the next section) is never stopped.
 
-From a terminal, `gleaner-dispatch --quit` (Windows: `"Gleaner Dispatch.exe" --quit`, or the
-installed program's path) asks the running app to quit exactly as the tray does, and ends.
+From a terminal, `gleaner-dispatch --quit` (Windows: `gleaner-dispatch.exe --quit`, with its
+full path, `"%LOCALAPPDATA%\Gleaner Dispatch\gleaner-dispatch.exe"`, unless you are in that
+folder) asks the running app to quit exactly as the tray does, and ends.
 `--hidden` starts the app in the tray without opening the window.
 
 **If the app crashes or is killed** (Task Manager, `kill -9`, a power cut aside), the backend does
@@ -167,8 +178,15 @@ not keep running on its own:
   its standard input. When the app's process ends, the system closes the pipe, and the backend
   (started with `GLEANER_EXIT_WHEN_STDIN_CLOSES=true`) shuts down the normal way, stopping its
   agents first. On Linux the kernel also sends the backend SIGTERM when the app dies.
-- What this cannot cover: a backend that is frozen (not reading its input) on Linux or macOS when
-  the app is killed. It would stay until you stop it.
+- A backend that is frozen, or stuck while shutting down, notices neither. For that case the
+  app starts a small watchdog next to the backend (a `/bin/sh` that leads the backend's process
+  group and waits on a pipe from the app). When the app is gone, the watchdog gives the backend
+  the same 25 seconds, then sends the whole group SIGTERM and, five seconds later, SIGKILL. After
+  a crash you may see it for half a minute as `gleaner-dispatch-watchdog` in the process list.
+- What this cannot cover, on Windows: the app being killed in the instant between creating the
+  backend's process and putting it in the job (two calls right after each other). The backend
+  then stays behind, suspended: it runs nothing and holds no port, but it is listed in Task
+  Manager as a `java.exe` until you end it.
 
 Starting the app a second time does not start a second copy: it brings the existing window
 forward.
@@ -185,11 +203,32 @@ settings):
   from a clone in IntelliJ): the app attaches to it. The window shows that copy's dashboard, the
   tray says "Attached to the copy on port …", Pause works on it, and Quit leaves it running. It
   is recognised by its answer to `GET /api/status`, which names the app and its process id.
-- **Another program has the port**: the app starts its own backend on a free port instead.
+- **Another program has the port** (it answers, and not as a Gleaner Dispatch): the app starts its
+  own backend on a free port instead.
+- **Something has the port but does not say what it is** (it accepts the connection and then does
+  not answer, even when asked again for about 25 seconds): the app starts nothing. It may be a
+  Gleaner Dispatch that is busy or still starting, and a second one next to it would dispatch
+  the same tasks twice. The window says so; **Try again** looks again. If it really is another
+  program, give the app another port (`port` in `desktop-settings.json`, or `GLEANER_PORT`).
 - **Nothing is there**: the app starts its own backend on that port.
 
-If both start at the same moment (both at sign-in), the one that loses the port ends, and the app
-then attaches to the other. Its home folder is then the other copy's, not the app's own.
+While attached, the app checks every 5 seconds that the copy still answers; it is given up only
+after three checks in a row without an answer, or at once when the port is free or taken by
+another program.
+
+**One backend per data folder.** Whatever the app sees on the port, the backend itself has the
+last word: when it starts it takes the system's lock on `data/backend.lock` and keeps it for as
+long as it runs. A second backend pointed at the same data folder, started by the app, by hand
+or by `service/`, on any port, cannot take the lock and stops at once with "Another Gleaner
+Dispatch already uses the data folder …" (in the app: on the start-up page, at the end of the
+log). The system gives the lock back when the backend's process ends, however it ends, so
+nothing has to be cleaned up after a crash. A backend built before this lock existed does not
+hold it; stop such a copy before starting a new one on the same folder.
+
+If both start at the same moment (both at sign-in), the one that loses the port, or the lock,
+ends. If the other already answers on the port, the app attaches to it; its home folder is then
+the other copy's, not the app's own. If it does not answer yet, the start-up page says that the
+backend stopped; **Try again** then attaches.
 
 ## Installers
 
@@ -269,10 +308,11 @@ desktop/
 ├─ src/
 │  ├─ app.rs          puts the pieces together: window, tray, quitting (the only part that needs Tauri's runtime)
 │  ├─ supervisor.rs   one thread that starts, attaches to, watches and stops the backend
-│  ├─ backend/        the backend as a child process; process group (unix.rs) or job object (windows.rs)
+│  ├─ backend/        the backend as a child process; process group with a watchdog (unix.rs) or job object (windows.rs)
 │  ├─ home.rs         where the home is, and copying the default config on first start
 │  ├─ port.rs         which port, and whether to start or attach
-│  ├─ probe.rs        who is on a port: nobody, a Gleaner Dispatch (ours or not), something else
+│  ├─ probe.rs        who is on a port: nobody, a Gleaner Dispatch (ours or not), another program, or one that does not say
+│  ├─ folders.rs      which folder the tray opens, and why never one another program names
 │  ├─ navigation.rs   what the window may show
 │  ├─ status_page.rs  the page shown while there is no backend
 │  ├─ tray.rs         the tray menu and its words
@@ -389,7 +429,8 @@ behind on purpose, so a reinstall picks up where you were. Delete it by hand to 
    **Resume dispatch**. Click it again to resume. **Open log folder** shows `backend.log` and
    `desktop.log`.
 7. **Close the window** with its X. The window goes away, the tray icon stays, and a Windows
-   notification says "Gleaner Dispatch is still running" (only this first time). Click the tray
+   notification says "Gleaner Dispatch is still running" (only the first time ever; the app
+   remembers it in `desktop-state.json`). Click the tray
    icon to bring the window back.
 8. **A notification.** Open the dashboard's Today page in your browser at
    `http://127.0.0.1:8080` (not in the app) and pause dispatch there. Within about 15 seconds a
@@ -420,7 +461,9 @@ Linux cloud sandbox with a virtual screen; "built but never run" means exactly t
 | --- | --- | --- | --- |
 | Backend starts on the trimmed runtime (`checkDesktopRuntime`) | run in CI | run in CI, and by me | run in CI |
 | Starting and stopping processes, crash clean-up with fake programs (`backend_process`) | run in CI | run in CI, and by me | run in CI |
-| The app starts its backend, attaches, avoids a taken port, `--quit` leaves nothing (`app_end_to_end`) | run in CI | run in CI, and by me under xvfb | run in CI |
+| The app starts its backend, attaches, avoids a taken port, `--quit` leaves nothing (`app_end_to_end`) | run in CI (after `--quit` only the backend's own process is looked for, by its id; the search for other leftovers is Linux and macOS only) | run in CI, and by me under xvfb | run in CI |
+| A killed app's frozen backend and its agent are ended, with fake programs (`backend_process`: `when_the_app_is_killed_a_frozen_backend_…`) | run on one Windows computer (the job object) | written, not yet run anywhere: its first run is CI's (the watchdog) | written, not yet run anywhere: its first run is CI's (the watchdog) |
+| A second backend on a data folder in use refuses to start (`DataDirectoryLockTest`, two real processes) | run on one Windows computer | not yet run: its first run is CI's | not run (the backend's tests run on Linux in CI) |
 | The installer installs, and the installed app passes `app_end_to_end` (Installers workflow) | run in CI (NSIS, per-user) | run in CI (.deb all tests; AppImage the start-and-quit test) | run in CI (.dmg copied out) |
 | The window shows the dashboard | not looked at | looked at by me under xvfb (a screenshot) | not looked at |
 | The tray and its menu | built but never run (no tray on the runners) | built, never seen (no tray under xvfb) | built but never run |
