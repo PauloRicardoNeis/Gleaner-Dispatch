@@ -18,8 +18,10 @@ cd backend && ./gradlew build     # builds backend/build/libs/gleaner-dispatch-0
 ./gleaner status                  # Windows: gleaner.cmd status
 ```
 
-The scripts run `java -jar <the built jar> <your arguments>`. If the jar is missing they tell you
-to build. To type `gleaner` from anywhere, link the script into a folder on your `PATH`
+The scripts run `java -jar <the built jar> <your arguments>` with the first Java 21 or newer they
+find: `GLEANER_JAVA_HOME`, `JAVA_HOME`, the `PATH` (and on Windows `%USERPROFILE%\.jdks` and the
+JDK folders under Program Files, see [service.md](service.md)). An older Java is skipped. If the
+jar or a Java 21 is missing they say so. To type `gleaner` from anywhere, link the script into a folder on your `PATH`
 (`ln -s "$PWD/gleaner" ~/bin/gleaner`).
 
 `./gleaner` with no command, or `./gleaner serve`, starts the backend itself.
