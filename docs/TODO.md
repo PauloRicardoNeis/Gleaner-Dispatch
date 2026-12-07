@@ -71,11 +71,11 @@ Legend: `[x]` done, `[~]` built but not yet proven against the real provider or 
       demo mode (`npm run dev:demo`)
 
 ### 10. Breadth (spec milestone 5)
-- [ ] Codex local executor
+- [~] Codex local executor (`codex exec`, on a flow shared with Claude Code; its command line was checked against `--help` only)
 - [ ] Gemini usage collector (source still to verify)
 - [ ] Cloud agent executors (Claude Code on the web, Codex cloud)
 - [ ] Asset deliverables
-- [ ] Run as a background service on login
+- [~] Run as a background service on login (`service/`, see docs/service.md; the Windows scripts were tried with a throw-away copy, the scheduled task was never registered, and the Linux and macOS templates are untried)
 
 ## Known gaps and follow-ups
 
@@ -83,20 +83,29 @@ Legend: `[x]` done, `[~]` built but not yet proven against the real provider or 
 - [ ] Plans without a working collector get no overrun stop and no learned costs (manual readings are too sparse)
 - [ ] A draft pull request has never been opened for real (`gh pr create` was only checked against its help text)
 - [x] The dashboard's API types were not regenerated after slice 7 (new optional run fields, `/api/estimates`)
-- [ ] Editing a task in the dashboard only changes its rank: the backend has no endpoint to change other fields (`PATCH /api/tasks/{id}` takes only `rank`)
-- [ ] Dashboard: "why now" of a run is matched to the decision log by time; a run id on the decision would be exact
+- [x] Any field of a task can be edited through the API, the command line and the dashboard (`PATCH /api/tasks/{id}`)
+- [x] Dashboard: "why now" of a run comes from the run id on its dispatch decision, and a run says whether it was started by hand
 - [ ] Dashboard: Storybook entries and visual regression tests (step 10 of the UI implementation plan)
 - [x] Windows: the runner starts and stops programs correctly (program lookup, argument quoting, batch files,
       environment names, killing the process tree), all backend tests run on Windows, and so does the `npm.cmd` build step
-- [ ] Windows: `gleaner.cmd` is untested, and no real Claude Code run has been made there
+- [x] Windows: `gleaner.cmd` works and finds a Java 21 by itself
+- [x] The app finds its config and data folders wherever it is started from (it used to run empty when started outside `backend/`)
+- [ ] Windows: no real Claude Code or Codex run has been made there; everything about starting agents is proven with fake programs only
+- [ ] The Codex sandbox was not tried: what `workspace-write` really allows, and whether it is enforced on Windows
 - [x] `main` branch exists and CI runs on GitHub (Linux and Windows for the backend)
 
 ## Things only Paulo can check
 
 These need the real sign-ins on Paulo's computer, so they cannot be proven in a cloud sandbox.
 
-- [ ] Claude OAuth usage endpoint returns readings with the local Claude Code sign-in
-- [ ] `codex app-server` rate limits call works with the installed Codex version
+The app was first run on Paulo's computer on 2026-12-06 (Windows, dry run, a throw-away data folder): the
+dashboard, the command line and a failing run all behaved.
+
+- [ ] Claude OAuth usage endpoint returns readings with the local Claude Code sign-in (tried: the sign-in file
+      had expired on 2026-12-03, so the source reported itself broken with a clear message; sign in to Claude
+      Code again and check `gleaner collectors`)
+- [x] `codex app-server` rate limits call works with the installed Codex version (Codex CLI 0.169.1 on Windows:
+      both windows read)
 - [ ] Claude Code headless flags and allowed-tools list behave as expected on a real repo
 - [ ] Plan names and windows in `config/plans.yaml` match the real subscriptions
 - [ ] Reading Claude usage every 2 minutes during a run does not hit a rate limit
