@@ -50,3 +50,16 @@ jobs:
             frontend/playwright-report/
             frontend/test-results/
           retention-days: 14
+      # When the pictures differ on purpose (a design change, a new story), the new ones have to
+      # come from this container. This makes them here, so they can be downloaded, looked at and
+      # committed without Docker on your own machine. Nothing is committed by the workflow.
+      - name: Make the pictures anew, for a change that was meant
+        if: failure()
+        run: npm run test:visual -- --update-snapshots
+      - name: The new pictures
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-new-pictures
+          path: frontend/visual/screenshots/
+          retention-days: 14
