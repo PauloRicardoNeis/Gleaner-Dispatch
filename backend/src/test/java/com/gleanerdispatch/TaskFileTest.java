@@ -128,7 +128,7 @@ class TaskFileTest {
         NewTask newTask = new NewTask(null, "Fix: the \"flaky\" test #12", Tier.EVERGREEN, 7, TaskKind.CODE,
                 "Line one: with a colon\nLine two\n", new Task.Workspace("~/code/my-app", "develop"),
                 Delivery.BRANCH, 2.5, 20, "code-default", Instant.parse("2026-12-24T12:00:00Z"), Duration.ofHours(12),
-                new Task.Spawn(Tier.BACKLOG, "code-default", true), null, "coverage-analysis", null);
+                new Task.Spawn(Tier.BACKLOG, "code-default", true), null, null, "coverage-analysis", null);
 
         String yaml = TaskFileWriter.toYaml("fix-flaky", newTask);
         assertThat(yaml).contains("prompt: |\n  Line one: with a colon\n  Line two\n").contains("every: 12h");

@@ -65,6 +65,8 @@ class RunApiTest {
                 .andExpect(jsonPath("$.executorId").value("claude-code-local"))
                 .andExpect(jsonPath("$.planId").value("test-plan"))
                 .andExpect(jsonPath("$.prompt").value("Add a file."))
+                // Started by hand, and the run says so.
+                .andExpect(jsonPath("$.trigger").value("RUN_NOW"))
                 .andExpect(jsonPath("$.usageBefore", hasSize(2)))
                 .andExpect(jsonPath("$.usageBefore[0].windowId").value("test-plan.five_hour"))
                 .andReturn().getResponse().getContentAsString();
@@ -113,7 +115,8 @@ class RunApiTest {
                 .andReturn().getResponse().getContentAsString();
         int id = JsonPath.read(body, "$.id");
         awaitStatus(id, "FAILED");
-        mvc.perform(get("/api/runs/" + id)).andExpect(jsonPath("$.message").value("no executor for type CODEX yet"));
+        mvc.perform(get("/api/runs/" + id)).andExpect(jsonPath("$.message")
+                .value(containsString("Could not start 'no-such-codex'")));
         mvc.perform(get("/api/tasks/for-codex")).andExpect(jsonPath("$.status").value("FAILED"));
 
         // Failed, so not ready: a second try needs a resume first.

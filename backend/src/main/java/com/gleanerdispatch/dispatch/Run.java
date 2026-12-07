@@ -30,6 +30,8 @@ import com.gleanerdispatch.runner.RunStatus;
  *                          the reading after the run; null when that could not be measured
  * @param costWindowId      the plan's longest window, which both numbers are a percentage
  *                          of; null when no window of the plan has a known length
+ * @param trigger           how the run was started: by the dispatcher or by hand; null for
+ *                          runs from before this was recorded
  */
 public record Run(
         long id,
@@ -51,7 +53,8 @@ public record Run(
         String prompt,
         Double estimatePercent,
         Double actualCostPercent,
-        String costWindowId) {
+        String costWindowId,
+        RunTrigger trigger) {
 
     /**
      * How full one usage window was, copied from its latest reading. Stored with the run so the

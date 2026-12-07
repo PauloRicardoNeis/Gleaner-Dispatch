@@ -258,7 +258,7 @@ public final class SpawnedTasks {
 
             Task.Spawn spawn = template.spawn();
             return new Entry(label, new NewTask(id, title, spawn.tier(), rank, kind, prompt, workspace, delivery,
-                    costPercent, maxMinutes, spawn.routeId(), deadline, null, null, spawn.needsReview(), template.id(),
+                    costPercent, maxMinutes, spawn.routeId(), deadline, null, null, spawn.needsReview(), null, template.id(),
                     TaskSource.API), null);
         } catch (IllegalArgumentException e) {
             return new Entry(label, null, e.getMessage());

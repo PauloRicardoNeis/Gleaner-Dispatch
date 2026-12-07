@@ -42,7 +42,7 @@ public class RunLauncherFallbackConfiguration {
         }
 
         @Override
-        public void launch(Task task, Executor executor) {
+        public long launch(Task task, Executor executor) {
             log.warn("Live dispatch chose task '{}' for executor '{}', but no runner is connected; nothing was started",
                     task.id(), executor.id());
             throw new IllegalStateException(NOT_CONNECTED);

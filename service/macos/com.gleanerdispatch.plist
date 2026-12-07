@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Starts Gleaner Dispatch when you sign in and keeps it running: a launchd agent.
+  Untested template; install it as described in docs/service.md ("macOS"):
+    1. Replace /path/to/Gleaner-Dispatch below (three times) with the folder of your clone.
+    2. cp service/macos/com.gleanerdispatch.plist ~/Library/LaunchAgents/
+    3. launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.gleanerdispatch.plist
+  The data/logs folder must exist before it starts: mkdir -p /path/to/Gleaner-Dispatch/data/logs
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.gleanerdispatch</string>
+
+    <!-- The gleaner launcher finds a Java 21 (GLEANER_JAVA_HOME, JAVA_HOME, the PATH,
+         /usr/libexec/java_home) and starts the backend from backend/. -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/path/to/Gleaner-Dispatch/gleaner</string>
+        <string>serve</string>
+    </array>
+
+    <!-- launchd gives programs a bare PATH. The app looks up claude, codex, git and gh on this one:
+         add the folders they are in (run "command -v claude" in a terminal to see). -->
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+        <!-- The app's own settings work here too, for example:
+        <key>GLEANER_DISPATCH_MODE</key>
+        <string>live</string>
+        -->
+    </dict>
+
+    <!-- Start at sign-in, and again if it crashes, but not after it was stopped on purpose. -->
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+    <key>ThrottleInterval</key>
+    <integer>30</integer>
+
+    <key>StandardOutPath</key>
+    <string>/path/to/Gleaner-Dispatch/data/logs/gleaner.log</string>
+    <key>StandardErrorPath</key>
+    <string>/path/to/Gleaner-Dispatch/data/logs/gleaner.log</string>
+</dict>
+</plist>

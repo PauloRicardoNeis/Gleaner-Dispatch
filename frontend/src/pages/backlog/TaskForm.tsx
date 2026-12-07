@@ -2,17 +2,17 @@
 // ⌘Enter saves, Esc cancels. The estimate box shows, as you type, what the task would cost and
 // which plan would take it now.
 //
-// Editing: the backend can only change a task's rank for now (PATCH /api/tasks/{id}); the other
-// fields are shown read-only, with the file that holds them.
+// Editing sends only the fields that changed (PATCH /api/tasks/{id}); the backend writes them to
+// the task's file. A running task cannot be edited, so its form is read-only.
 import { Button, Checkbox, Group, NativeSelect, NumberInput, SegmentedControl, Stack, Text, Textarea, TextInput } from "@mantine/core";
 import { useState } from "react";
-import { useCreateTask, useRoutes, useSetRank } from "../../api/queries";
+import { useCreateTask, useRoutes, useUpdateTask } from "../../api/queries";
 import { useModel } from "../../api/useModel";
 import { Kbd, Meter } from "../../components/ui/parts";
 import { InspectorSection, KV } from "../../components/ui/panes";
 import { formatPercent } from "../../lib/labels";
 import { defaultRouteId, type TaskView } from "../../lib/model";
-import { EMPTY_TASK_FORM, toTaskRequest, type TaskFormValues } from "../../lib/taskForm";
+import { CODE_DELIVERIES, codeDeliveryOf, EMPTY_TASK_FORM, taskToFormValues, toTaskChanges, toTaskRequest, withKind, type TaskFormValues } from "../../lib/taskForm";
 
 /** The backend's default cost of one run (gleaner.backlog.default-cost-percent). */
 const DEFAULT_COST = 5;
@@ -29,10 +29,10 @@ export function TaskForm({
   onClose: (createdId?: string) => void;
 }) {
   const editing = mode === "edit" && task != null;
-  const [values, setValues] = useState<TaskFormValues>(() => (editing ? fromTask(task) : { ...EMPTY_TASK_FORM, title: initialTitle, delivery: "pull_request" }));
+  const [values, setValues] = useState<TaskFormValues>(() => (editing ? taskToFormValues(task.task) : { ...EMPTY_TASK_FORM, title: initialTitle, delivery: "pull_request" }));
   const [error, setError] = useState<string | null>(null);
   const create = useCreateTask();
-  const setRank = useSetRank(task?.id ?? "");
+  const update = useUpdateTask(task?.id ?? "");
   const routes = useRoutes();
   const model = useModel();
   const set = <K extends keyof TaskFormValues>(key: K, value: TaskFormValues[K]) => setValues((current) => ({ ...current, [key]: value }));
@@ -49,12 +49,16 @@ export function TaskForm({
   function save() {
     setError(null);
     if (editing) {
-      const rank = Number(values.rank);
-      if (values.rank.trim() === "" || Number.isNaN(rank)) {
-        setError("Give the rank as a number.");
+      const edit = toTaskChanges(values, task.task);
+      if (edit.error != null) {
+        setError(edit.error);
         return;
       }
-      setRank.mutate(rank, { onSuccess: () => onClose(), onError: (failure) => setError(failure.message) });
+      if (Object.keys(edit.changes).length === 0) {
+        onClose();
+        return;
+      }
+      update.mutate(edit.changes, { onSuccess: () => onClose(), onError: (failure) => setError(failure.message) });
       return;
     }
     const result = toTaskRequest(values);
@@ -68,7 +72,8 @@ export function TaskForm({
     });
   }
 
-  const ro = editing;
+  // The backend refuses to edit a task while it runs.
+  const ro = editing && task.task.status === "RUNNING";
   return (
     <form
       className="b-form"
@@ -106,7 +111,7 @@ export function TaskForm({
               fullWidth
               disabled={ro}
               value={values.kind}
-              onChange={(value) => set("kind", value as TaskFormValues["kind"])}
+              onChange={(value) => setValues((current) => withKind(current, value as TaskFormValues["kind"]))}
               data={[
                 { value: "code", label: "Code" },
                 { value: "chat", label: "Chat" },
@@ -166,10 +171,19 @@ export function TaskForm({
           )}
           <Checkbox
             label="Needs review"
-            description='It waits under "Needs you" until you approve it.'
+            description={
+              editing ? "Whether it starts by waiting for your approval. Its current status stays; use Approve for that." : 'It waits under "Needs you" until you approve it.'
+            }
             checked={values.needsReview}
             disabled={ro}
             onChange={(event) => set("needsReview", event.currentTarget.checked)}
+          />
+          <Checkbox
+            label="Enabled"
+            description="Off: the task stays in the list but is never run."
+            checked={values.enabled}
+            disabled={ro}
+            onChange={(event) => set("enabled", event.currentTarget.checked)}
           />
         </Stack>
       </InspectorSection>
@@ -196,12 +210,9 @@ export function TaskForm({
                 <SegmentedControl
                   fullWidth
                   disabled={ro}
-                  value={values.delivery || "branch"}
+                  value={codeDeliveryOf(values.delivery) ?? "branch"}
                   onChange={(value) => set("delivery", value)}
-                  data={[
-                    { value: "branch", label: "Branch" },
-                    { value: "pull_request", label: "Pull request" },
-                  ]}
+                  data={[...CODE_DELIVERIES]}
                 />
               </div>
             </>
@@ -212,12 +223,23 @@ export function TaskForm({
           )}
           <div className="g-cap">Limits, optional</div>
           <Group gap="sm" grow>
-            <TextInput label="Rank" placeholder="100" value={values.rank} onChange={(event) => set("rank", event.currentTarget.value)} />
+            <TextInput
+              label="Rank"
+              placeholder="100"
+              value={values.rank}
+              readOnly={ro}
+              error={error === "Give the rank as a number." ? error : undefined}
+              onChange={(event) => set("rank", event.currentTarget.value)}
+            />
             <NumberInput label="Cost %" placeholder={String(DEFAULT_COST)} readOnly={ro} min={0} max={100} value={values.costPercent} onChange={(value) => set("costPercent", String(value))} />
             <NumberInput label="Max minutes" placeholder="30" readOnly={ro} min={1} value={values.maxMinutes} onChange={(value) => set("maxMinutes", String(value))} />
           </Group>
           <Text size="xs" c="dimmed">
-            {ro ? `Only the rank can be changed here for now. The other fields live in ${task.task.file ?? "the task's file"}.` : "Leave these empty to use the learned estimate."}
+            {ro
+              ? "It is running: it can be edited once the run ends."
+              : editing
+                ? `Saved to ${task.task.file ?? "the task's file"}. A change other than the rank rewrites the whole file, without its comments.`
+                : "Leave these empty to use the learned estimate."}
           </Text>
         </Stack>
       </InspectorSection>
@@ -242,13 +264,13 @@ export function TaskForm({
       </InspectorSection>
 
       <InspectorSection>
-        {error != null && error !== "Give the task a title." && (
+        {error != null && error !== "Give the task a title." && error !== "Give the rank as a number." && (
           <Text size="sm" c="rust" mb={10} role="alert">
             {error}
           </Text>
         )}
         <Group gap={8}>
-          <Button type="submit" loading={create.isPending || setRank.isPending} rightSection={<Kbd onAccent>⌘↵</Kbd>}>
+          <Button type="submit" loading={create.isPending || update.isPending} disabled={ro} rightSection={<Kbd onAccent>⌘↵</Kbd>}>
             {editing ? "Save changes" : "Add task"}
           </Button>
           <Button variant="default" onClick={() => onClose()} rightSection={<Kbd>Esc</Kbd>}>
@@ -258,24 +280,4 @@ export function TaskForm({
       </InspectorSection>
     </form>
   );
-}
-
-function fromTask(view: TaskView): TaskFormValues {
-  const task = view.task;
-  return {
-    title: task.title ?? "",
-    kind: (task.kind ?? "CODE").toLowerCase() as TaskFormValues["kind"],
-    prompt: task.prompt ?? "",
-    tier: (task.tier ?? "BACKLOG").toLowerCase() as TaskFormValues["tier"],
-    rank: task.rank != null ? String(task.rank) : "",
-    repo: task.workspace?.repo ?? "",
-    baseBranch: task.workspace?.baseBranch ?? "",
-    delivery: (task.delivery ?? "").toLowerCase(),
-    costPercent: task.estimate?.costPercent != null ? String(task.estimate.costPercent) : "",
-    maxMinutes: task.estimate?.maxMinutes != null ? String(task.estimate.maxMinutes) : "",
-    routeId: task.routeId ?? "",
-    deadline: task.deadline != null ? task.deadline.slice(0, 10) : "",
-    every: task.every ?? "",
-    needsReview: task.needsReview === true,
-  };
 }

@@ -49,6 +49,15 @@ final class Transcript implements Closeable {
                 StandardOpenOption.CREATE, StandardOpenOption.APPEND));
     }
 
+    /** Builds an ordered map from alternating names and values, for {@link #event}. */
+    static Map<String, Object> details(Object... namesAndValues) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        for (int i = 0; i < namesAndValues.length; i += 2) {
+            map.put((String) namesAndValues[i], namesAndValues[i + 1]);
+        }
+        return map;
+    }
+
     /** A line about something the runner did. {@code details} are added as extra fields. */
     void event(String event, Map<String, ?> details) {
         Map<String, Object> line = new LinkedHashMap<>();

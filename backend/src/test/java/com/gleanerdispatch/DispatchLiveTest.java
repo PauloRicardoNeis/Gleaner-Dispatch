@@ -58,13 +58,14 @@ class DispatchLiveTest {
         }
 
         @Override
-        public void launch(Task task, Executor executor) {
+        public long launch(Task task, Executor executor) {
             if (!connected) {
                 throw new IllegalStateException("runner not connected");
             }
             backlog.markRunning(task.id());
             busyPlans.add(executor.planId());
             launched.add(task.id() + " -> " + executor.id());
+            return 40 + launched.size();
         }
     }
 
@@ -130,6 +131,9 @@ class DispatchLiveTest {
         assertThat(launcher.launched).containsExactly("tests-billing-module -> claude-code-local");
         assertThat(dispatch.latestDecisions()).extracting(DispatchDecision::decision)
                 .containsExactly(DispatchOutcome.LAUNCHED, DispatchOutcome.SKIPPED);
+        // The launched decision keeps the id of the run the launcher started; the others have none.
+        assertThat(dispatch.latestDecisions()).extracting(DispatchDecision::runId).containsExactly(41L, null);
+        assertThat(refused.runId()).isNull();
         assertThat(backlog.get("tests-billing-module").status()).isEqualTo(TaskStatus.RUNNING);
         assertThat(dispatchEvents()).last().isEqualTo(
                 "launched 'Write unit tests for the billing module' on claude-code-local (est. 6%, spendable 84.8%)");

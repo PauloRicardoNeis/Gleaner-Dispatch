@@ -8,6 +8,7 @@ import {
   hasActiveRun,
   isHttpLink,
   runDuration,
+  startStep,
   usageRows,
 } from "./runs";
 
@@ -106,5 +107,13 @@ describe("usageRows", () => {
       { windowId: "w", before: 10, after: null, change: null },
     ]);
     expect(usageRows(null, undefined)).toEqual([]);
+  });
+});
+
+describe("startStep", () => {
+  it("says who started the run", () => {
+    expect(startStep("DISPATCHED")).toBe("picked by the dispatcher");
+    expect(startStep("RUN_NOW")).toBe("started by hand");
+    expect(startStep(undefined)).toBe("created");
   });
 });

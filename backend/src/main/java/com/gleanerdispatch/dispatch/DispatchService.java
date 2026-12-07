@@ -156,14 +156,16 @@ public class DispatchService {
     }
 
     /**
-     * Dry-run: only write the choice down. Live: hand a picked task to the launcher. When past
-     * runs changed the task's estimate, the reason says so.
+     * Dry-run: only write the choice down. Live: hand a picked task to the launcher and keep the
+     * id of the run it started on the decision. When past runs changed the task's estimate, the
+     * reason says so.
      */
     private DispatchDecision act(DispatchDecider.Choice choice, TaskEstimate estimate, long tick, Instant now,
             DispatchMode mode) {
         Task task = choice.task();
         Executor executor = choice.executor();
         DispatchOutcome outcome;
+        Long runId = null;
         String reason = choice.reason();
         if (estimate.learned()) {
             reason += "; estimate %s%%: %s".formatted(Percent.text(estimate.percent()), estimate.source());
@@ -178,7 +180,7 @@ public class DispatchService {
             reason = "paused while this tick was deciding";
         } else {
             try {
-                launcher.getObject().launch(task, executor);
+                runId = launcher.getObject().launch(task, executor);
                 outcome = DispatchOutcome.LAUNCHED;
             } catch (RuntimeException e) {
                 outcome = DispatchOutcome.SKIPPED;
@@ -188,11 +190,11 @@ public class DispatchService {
         }
         return new DispatchDecision(0, tick, now, mode, task.id(), task.title(),
                 executor == null ? null : executor.id(), executor == null ? null : executor.planId(),
-                outcome, reason, choice.spendableBefore(), estimate.percent());
+                outcome, reason, choice.spendableBefore(), estimate.percent(), runId);
     }
 
     private static DispatchDecision idle(long tick, Instant now, DispatchMode mode, String reason) {
-        return new DispatchDecision(0, tick, now, mode, null, null, null, null, DispatchOutcome.IDLE, reason, null, null);
+        return new DispatchDecision(0, tick, now, mode, null, null, null, null, DispatchOutcome.IDLE, reason, null, null, null);
     }
 
     /**
@@ -260,9 +262,12 @@ public class DispatchService {
         return decisions.findLatestTick();
     }
 
-    /** Decisions made at or after {@code since} (null means all), newest first. */
-    public List<DispatchDecision> decisions(Instant since, int limit) {
-        return decisions.find(since, limit);
+    /**
+     * Decisions newest first: made at or after {@code since} (null means all), and only the one
+     * that started run {@code runId} when that is given.
+     */
+    public List<DispatchDecision> decisions(Instant since, Long runId, int limit) {
+        return decisions.find(since, runId, limit);
     }
 
     /** Everything the dashboard shows about the dispatcher, in one call. */

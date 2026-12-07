@@ -16,6 +16,7 @@ import com.gleanerdispatch.backlog.EnumText;
 import com.gleanerdispatch.backlog.TaskKind;
 import com.gleanerdispatch.dispatch.Run;
 import com.gleanerdispatch.dispatch.Run.WindowUsage;
+import com.gleanerdispatch.dispatch.RunTrigger;
 import com.gleanerdispatch.forecast.RunInterval;
 import com.gleanerdispatch.runner.RunStatus;
 
@@ -47,7 +48,7 @@ public class RunRepository {
     /** Stores a new run with status {@code queued} and returns its id. */
     public long insert(String taskId, String executorId, String planId, Instant createdAt,
             List<WindowUsage> usageBefore, String prompt) {
-        return insert(taskId, executorId, planId, createdAt, usageBefore, prompt, null, null);
+        return insert(taskId, executorId, planId, createdAt, usageBefore, prompt, null, null, null);
     }
 
     /**
@@ -57,14 +58,16 @@ public class RunRepository {
      * @param costWindowId    the plan's longest window, or null when no window has a known length
      */
     public long insert(String taskId, String executorId, String planId, Instant createdAt,
-            List<WindowUsage> usageBefore, String prompt, Double estimatePercent, String costWindowId) {
+            List<WindowUsage> usageBefore, String prompt, Double estimatePercent, String costWindowId,
+            RunTrigger trigger) {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.sql("""
                 INSERT INTO run (task_id, executor_id, plan_id, status, created_at, usage_before, prompt,
-                    estimate_percent, cost_window_id)
+                    estimate_percent, cost_window_id, trigger)
                 VALUES (:taskId, :executorId, :planId, 'queued', :createdAt, :usageBefore, :prompt,
-                    :estimatePercent, :costWindowId)
+                    :estimatePercent, :costWindowId, :trigger)
                 """)
+                .param("trigger", EnumText.of(trigger))
                 .param("estimatePercent", estimatePercent)
                 .param("costWindowId", costWindowId)
                 .param("taskId", taskId)
@@ -230,7 +233,12 @@ public class RunRepository {
                 rs.getString("prompt"),
                 nullableDouble(rs, "estimate_percent"),
                 nullableDouble(rs, "actual_cost_percent"),
-                rs.getString("cost_window_id"));
+                rs.getString("cost_window_id"),
+                trigger(rs.getString("trigger")));
+    }
+
+    private static RunTrigger trigger(String text) {
+        return text == null ? null : RunTrigger.valueOf(text.toUpperCase(Locale.ROOT));
     }
 
     private static Double nullableDouble(ResultSet rs, String column) throws SQLException {

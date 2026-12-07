@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -150,6 +151,8 @@ class DispatchApiTest {
                 .andExpect(jsonPath("$.decisions[0].taskId").value("tests-billing-module"))
                 .andExpect(jsonPath("$.decisions[0].taskTitle").value("Write unit tests for the billing module"))
                 .andExpect(jsonPath("$.decisions[0].decision").value("WOULD_RUN"))
+                // Only a run that really started is named; a dry run starts none.
+                .andExpect(jsonPath("$.decisions[0].runId").value(nullValue()))
                 .andExpect(jsonPath("$.decisions[0].executorId").value("claude-code-local"))
                 .andExpect(jsonPath("$.decisions[1].decision").value("SKIPPED"));
 
