@@ -25,15 +25,18 @@ For the web dashboard you also need **Node 22**, only at build time.
 
 ```bash
 cd backend
-./gradlew build -PwithFrontend                           # Windows: gradlew.bat build -PwithFrontend
+./gradlew build -PwithFrontend                           # Windows: .\gradlew.bat build -PwithFrontend
 cd ..
-./gleaner serve                                          # Windows: gleaner.cmd serve
+./gleaner serve                                          # Windows: .\gleaner.cmd serve
 ```
 
 `gleaner serve` runs the built jar from `backend/` with the first Java 21 it finds
 (`GLEANER_JAVA_HOME`, `JAVA_HOME`, the `PATH`; on Windows also `%USERPROFILE%\.jdks` and the JDK
 folders under Program Files), skipping older ones. When `java` on your `PATH` is already 21,
 `java -jar build/libs/gleaner-dispatch-0.1.0-SNAPSHOT.jar` from `backend/` does the same.
+The app finds its `config/` and `data/` folders by itself, wherever it is started from;
+`GLEANER_HOME` (the folder that holds `config/`), `GLEANER_CONFIG_DIR` and `GLEANER_DATA_DIR`
+override that.
 
 Then open:
 
@@ -56,8 +59,8 @@ computer sleeps, and how to update.
 
 ### On Windows
 
-Everything works from PowerShell or `cmd`: use `gradlew.bat` for `./gradlew` and `gleaner.cmd` for
-`./gleaner`. Agents are started differently on Windows, and `claude`, `git` and `gh` are best
+Everything works from PowerShell or `cmd`: use `.\gradlew.bat` for `./gradlew` and `.\gleaner.cmd`
+for `./gleaner` (PowerShell runs a script from the current folder only with the `.\` in front). Agents are started differently on Windows, and `claude`, `git` and `gh` are best
 installed as real programs (`.exe`) rather than `.cmd` files: see "On Windows" in
 [docs/runner.md](docs/runner.md).
 
@@ -87,7 +90,7 @@ Nothing here has been checked against real accounts yet; these steps are that ch
 
 ## Command line
 
-With the backend running, `./gleaner` (Windows: `gleaner.cmd`) talks to it over the local API:
+With the backend running, `./gleaner` (Windows: `.\gleaner.cmd`) talks to it over the local API:
 
 ```bash
 ./gleaner status                      # usage, forecast and spendable amount per window

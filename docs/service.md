@@ -18,7 +18,7 @@ and Codex, which live in your home folder. None needs administrator rights. And 
 it only once you have signed in: it does not run while the computer sits at the sign-in screen.
 
 Build the app first (from `backend/`: `./gradlew build -PwithFrontend`, Windows:
-`gradlew.bat build -PwithFrontend`). The scripts run what is in `backend/build/libs/`.
+`.\gradlew.bat build -PwithFrontend`). The scripts run what is in `backend/build/libs/`.
 
 ## Windows
 
@@ -28,14 +28,15 @@ execution policy.
 
 ```powershell
 service\windows\gleaner-service.cmd install     # start at every sign-in, and start now
-service\windows\gleaner-service.cmd status      # is it set up, is it running, where is the log
+service\windows\gleaner-service.cmd status      # is it set up, is it running, where are the logs
 service\windows\gleaner-service.cmd stop        # stop it (it starts again at the next sign-in)
 service\windows\gleaner-service.cmd start       # start it again without signing out
-service\windows\gleaner-service.cmd uninstall   # stop it and no longer start it at sign-in
+service\windows\gleaner-service.cmd uninstall   # no longer start it at sign-in, and stop it
 ```
 
-Add `-WhatIf` to `install` or `uninstall` to see what would be registered or removed, without
-changing anything:
+Run these from the repository's folder, in PowerShell or `cmd`. Add `-WhatIf` to `install`,
+`uninstall` or `stop` to see what would be registered, removed or stopped, without changing
+anything:
 
 ```
 > service\windows\gleaner-service.cmd install -WhatIf
@@ -44,14 +45,16 @@ When:            at sign-in of MYPC\you (no administrator rights, runs only whil
 Runs:            C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "C:\...\service\windows\gleaner-service.ps1" start
 In folder:       C:\...\Gleaner-Dispatch
 App address:     http://127.0.0.1:8080/
-Log:             C:\...\Gleaner-Dispatch\data\logs\gleaner.log
+Logs:            C:\...\Gleaner-Dispatch\data\logs\gleaner.log, C:\...\Gleaner-Dispatch\data\logs\service.log
 What if: Performing the operation "Register the scheduled task" on target "Gleaner Dispatch".
 ```
 
 ### What `start` does
 
-1. **Already running?** If something answers on the app's port, it does not start a second copy.
-   If that something is another program, it says which one and stops.
+1. **Already running?** If a program already listens on the app's port, it does not start a
+   second copy. When that program is this install's Gleaner Dispatch, that is fine and it says so;
+   when it is a Gleaner Dispatch started from another folder, or another program altogether, it
+   says which one and fails.
 2. **Java.** It looks for a Java 21 or newer, in this order: `GLEANER_JAVA_HOME`, `JAVA_HOME`,
    every `java.exe` on the `PATH`, `%USERPROFILE%\.jdks` (where IntelliJ IDEA and Gradle put the
    JDKs they download), and the usual folders under `Program Files` (Eclipse Adoptium, Java,
@@ -71,18 +74,29 @@ What if: Performing the operation "Register the scheduled task" on target "Glean
 
 The scheduled task runs exactly this `start` at sign-in, from a hidden PowerShell window. A
 console window may flash for a moment as you sign in; that is PowerShell starting, not the app.
+Since nobody sees that window, everything the script says (no Java 21, port taken, not built) is
+also written, with the time, to `service.log` next to the app's log. When the last start failed,
+`status` shows the end of that file.
 
 ### Stopping
 
-`stop` finds the process that listens on the app's port, checks that it is Gleaner Dispatch, and
-ends it together with every program it started. That includes an agent in the middle of a run:
+`stop` finds the process that listens on the app's port and checks that it is **this install's**
+Gleaner Dispatch: a Java running a jar from this folder's `backend\build\libs\` (started by
+`start` or by `.\gleaner.cmd serve`). Only then does it end it, together with every program it
+started. A Gleaner Dispatch started from another clone, or by hand with a relative path such as
+`java -jar build\libs\...`, is named and left alone; add `-Force` to stop that one too. Another
+program on the port is never stopped. `status` uses the same check and says when the Gleaner
+Dispatch on the port is not this install's.
+
+Ending the process takes every program it started with it. That includes an agent in the middle of a run:
 the run is cut off, and the next time the app starts it marks that run as failed ("interrupted by
 restart") and leaves the task for you to resume. A Java program without a window cannot be asked
 politely to close on Windows, so this is the same as ending it in Task Manager. The database
 copes with that.
 
 `stop` does not touch the scheduled task: the app starts again when you next sign in. To stop
-that too, `uninstall`.
+that too, `uninstall`. It removes the scheduled task first, whatever is on the port, then stops
+this install's app the same way as `stop`, and reports both.
 
 ### Settings
 
@@ -102,14 +116,14 @@ after changing one (and open a new terminal, which is the only way a terminal se
 
 - `service\windows\gleaner-service.cmd status` (Windows), `systemctl --user status gleaner-dispatch`
   (Linux), `launchctl print gui/$(id -u)/com.gleanerdispatch` (macOS).
-- `gleaner status` (Windows: `gleaner.cmd status`) asks the app itself and shows its last tick.
+- `./gleaner status` (Windows: `.\gleaner.cmd status`) asks the app itself and shows its last tick.
 - http://localhost:8080/ in a browser.
 
 ## Where the log is
 
 | System | Log |
 | --- | --- |
-| Windows | `data\logs\gleaner.log` (in the data folder). A new file is started each day and at 10 MB; old ones are compressed (`gleaner.log.<date>.<n>.gz`) and kept for 7 days. |
+| Windows | `data\logs\gleaner.log` (in the data folder). A new file is started each day and at 10 MB; old ones are compressed (`gleaner.log.<date>.<n>.gz`) and kept for 7 days. Next to it, `service.log`: what `start`, `stop`, `install` and `uninstall` said, with the time. |
 | Linux | The journal: `journalctl --user -u gleaner-dispatch -f` |
 | macOS | `data/logs/gleaner.log`, as set in the plist. It grows without limit; empty it now and then. |
 
@@ -218,7 +232,12 @@ On Windows 11 with PowerShell 5.1, against a throw-away config and data folder o
 `start` (finds the Java 21 in `%USERPROFILE%\.jdks` past a Java 17 in `JAVA_HOME`, starts hidden,
 answers on `/api/status`), a second `start` (refused), `status`, `stop` (process gone, port free),
 `stop` when nothing runs, `start` and `stop` with the port taken by another program (both refuse),
-`start` with a broken `plans.yaml` (prints the error), `install -WhatIf` and `uninstall -WhatIf`.
+`start` with a broken `plans.yaml` (prints the error), `start` with no Java 21 (written to
+`service.log`, shown by `status`), a Java whose folder has no `release` file (found by asking it),
+an app started with `.\gleaner.cmd serve` (recognised as this install's and stopped),
+`install -WhatIf` and `uninstall -WhatIf`. With a Gleaner Dispatch from another folder running on
+port 8080: `status` says it is not this install's, `start` refuses, `stop -WhatIf` and
+`uninstall -WhatIf` leave it alone, and only `stop -Force -WhatIf` would stop it.
 
 Not tested: actually registering and removing the scheduled task, and the app starting at a real
 sign-in; stopping while an agent is running; the Linux and macOS templates.

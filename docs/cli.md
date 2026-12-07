@@ -15,7 +15,7 @@ cd backend && ./gradlew build     # builds backend/build/libs/gleaner-dispatch-0
 ```
 
 ```bash
-./gleaner status                  # Windows: gleaner.cmd status
+./gleaner status                  # Windows: .\gleaner.cmd status
 ```
 
 The scripts run `java -jar <the built jar> <your arguments>` with the first Java 21 or newer they
