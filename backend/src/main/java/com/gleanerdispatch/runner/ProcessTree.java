@@ -132,7 +132,8 @@ public final class ProcessTree {
         public void look() {
             // A handle is a process id together with its start time, so a later process that gets the same id is not mistaken for it.
             seen.removeIf(process -> !process.isAlive());
-            root.descendants().forEach(seen::add);
+            // killLeftovers looks again after the root has ended, which ProcessHandle.descendants() gets wrong.
+            descendants(root).forEach(seen::add);
         }
 
         /**
