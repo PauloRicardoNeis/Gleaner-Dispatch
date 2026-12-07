@@ -16,6 +16,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *                          first arguments, see {@link Programs}
  * @param ghCommand         how GitHub's CLI is started; used only to open draft pull requests
  * @param toolTimeout       limit for one git or gh command (a fetch, a push)
+ * @param envPassthrough    the environment variables every agent's process receives: the ones the operating
+ *                          system and any program need. Each agent adds its own few to these, and gets nothing else
  * @param claudeCode        how the Claude Code executor starts its agent
  * @param codex             how the Codex executor starts its agent
  */
@@ -26,12 +28,18 @@ public record RunnerProperties(
         @DefaultValue("git") List<String> gitCommand,
         @DefaultValue("gh") List<String> ghCommand,
         @DefaultValue("PT5M") Duration toolTimeout,
+        @DefaultValue({ "PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TERM",
+                "TMPDIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "HTTPS_PROXY",
+                "HTTP_PROXY", "NO_PROXY", "NODE_EXTRA_CA_CERTS", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "USERNAME",
+                "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "SYSTEMROOT", "WINDIR", "COMSPEC",
+                "PATHEXT", "TEMP", "TMP" }) List<String> envPassthrough,
         @DefaultValue ClaudeCode claudeCode,
         @DefaultValue Codex codex) {
 
     public RunnerProperties {
         gitCommand = command("git-command", gitCommand);
         ghCommand = command("gh-command", ghCommand);
+        envPassthrough = copy(envPassthrough);
     }
 
     private static List<String> command(String setting, List<String> command) {
@@ -59,7 +67,8 @@ public record RunnerProperties(
      * @param chatTools          chat tasks: {@code --tools}, the only built-in tools that exist for the agent
      * @param chatAllowedTools   chat tasks: {@code --allowedTools}
      * @param extraArgs          added at the end of the command line as they are
-     * @param envPassthrough     the only environment variables the agent's process receives
+     * @param envPassthrough     environment variables only Claude Code needs, added to the shared
+     *                           {@code gleaner.runner.env-passthrough}
      */
     public record ClaudeCode(
             @DefaultValue("claude") List<String> command,
@@ -72,11 +81,7 @@ public record RunnerProperties(
             @DefaultValue({ "Read", "Glob", "Grep", "WebSearch", "WebFetch" }) List<String> chatTools,
             @DefaultValue({ "WebSearch", "WebFetch" }) List<String> chatAllowedTools,
             List<String> extraArgs,
-            @DefaultValue({ "PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TERM",
-                    "TMPDIR", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME",
-                    "XDG_CACHE_HOME", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "NODE_EXTRA_CA_CERTS", "USERPROFILE",
-                    "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "SYSTEMROOT",
-                    "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP", "CLAUDE_CODE_GIT_BASH_PATH" }) List<String> envPassthrough) {
+            @DefaultValue({ "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_GIT_BASH_PATH" }) List<String> envPassthrough) {
 
         public ClaudeCode {
             command = RunnerProperties.command("claude-code.command", command);
@@ -91,21 +96,18 @@ public record RunnerProperties(
     /**
      * How the Codex CLI is started. One command line is built from these, see
      * {@link com.gleanerdispatch.runner.executors.CodexExecutor#command}. The sandbox is not a
-     * setting: a code task always gets {@code workspace-write} and a chat task {@code read-only}.
+     * setting: a code task is always started with {@code workspace-write} and a chat task with {@code read-only}.
      *
      * @param command        how Codex is started: {@code codex} to search the PATH, or a full path. A list adds
      *                       fixed first arguments, such as {@code [node, C:/path/to/codex.js]}
      * @param extraArgs      added at the end of the command line as they are
-     * @param envPassthrough the only environment variables the agent's process receives
+     * @param envPassthrough environment variables only Codex needs, added to the shared
+     *                       {@code gleaner.runner.env-passthrough}
      */
     public record Codex(
             @DefaultValue("codex") List<String> command,
             List<String> extraArgs,
-            @DefaultValue({ "PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TERM",
-                    "TMPDIR", "CODEX_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
-                    "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "NODE_EXTRA_CA_CERTS", "USERPROFILE", "HOMEDRIVE",
-                    "HOMEPATH", "USERNAME", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "SYSTEMROOT",
-                    "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP" }) List<String> envPassthrough) {
+            @DefaultValue("CODEX_HOME") List<String> envPassthrough) {
 
         public Codex {
             command = RunnerProperties.command("codex.command", command);

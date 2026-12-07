@@ -119,8 +119,9 @@ class CodexExecutorTest {
         String arguments = first.path("fake_args").asString();
         assertThat(arguments).startsWith("exec --json --color never --sandbox workspace-write -c approval_policy=never "
                 + "--model test-model --output-last-message ");
-        assertThat(first.path("fake_env").asString().split(" ")).contains("PATH", "HOME")
-                .doesNotContain("GLEANER_TEST_SECRET", "OPENAI_API_KEY");
+        // PATH and HOME are on the list every agent shares, CODEX_HOME on Codex's own; Claude's own is not passed on.
+        assertThat(first.path("fake_env").asString().split(" ")).contains("PATH", "HOME", "CODEX_HOME")
+                .doesNotContain("GLEANER_TEST_SECRET", "OPENAI_API_KEY", "CLAUDE_CONFIG_DIR");
         assertThat(text).doesNotContain("danger").doesNotContain("do-not-leak");
 
         // The answer file was outside the worktree and is cleaned up.
@@ -195,15 +196,26 @@ class CodexExecutorTest {
     }
 
     @Test
-    void theFlagsThatSwitchTheSandboxOrTheApprovalsOffAreRefusedAtStartup() {
+    void settingsThatReachPastTheSandboxAreRefusedAtStartup() {
+        // CodexArgumentsTest has every case; these show the rule is applied to the settings, with a message that helps.
         assertThatThrownBy(() -> executor(List.of("--dangerously-bypass-approvals-and-sandbox")))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("--dangerously-bypass-approvals-and-sandbox");
-        assertThatThrownBy(() -> executor(List.of("--sandbox", "danger-full-access")))
-                .isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> executor(List.of("-c", "sandbox_mode=\"danger-full-access\"")))
-                .isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> executor(List.of("--yolo"))).isInstanceOf(IllegalStateException.class);
+                .hasMessageStartingWith("gleaner.runner.codex must not use '--dangerously-bypass-approvals-and-sandbox'");
+        List<List<String>> refused = List.of(
+                List.of("--sandbox", "danger-full-access"),
+                List.of("--yolo"),
+                List.of("--add-dir", dir.toString()),
+                List.of("-C", repo.toString()),
+                List.of("--cd", repo.toString()),
+                List.of("--approve-for-me"),
+                List.of("-c", "approval_policy=on-request"),
+                List.of("-c", "sandbox_workspace_write.writable_roots=[\"/\"]"),
+                List.of("-c", "sandbox_workspace_write.network_access=true"),
+                List.of("-c", "sandbox_mode=\"danger\\u002dfull\\u002daccess\""),
+                List.of("-c=sandbox_mode=read-only"),
+                List.of("--config=sandbox_mode=read-only"));
+        assertThat(refused).allSatisfy(extraArgs -> assertThatThrownBy(() -> executor(extraArgs))
+                .as(String.join(" ", extraArgs)).isInstanceOf(IllegalStateException.class));
         // Not in the extra arguments, and not smuggled in with the program either.
         List<String> smuggled = List.of("codex", "--dangerously-bypass-approvals-and-sandbox");
         assertThatThrownBy(() -> new CodexExecutor(RunnerFixtures.codexProperties(smuggled, List.of("gh"), List.of()),
@@ -244,6 +256,8 @@ class CodexExecutorTest {
         return Map.of(
                 "PATH", System.getenv("PATH"),
                 "HOME", System.getProperty("user.home"),
+                "CODEX_HOME", System.getProperty("user.home") + "/.codex",
+                "CLAUDE_CONFIG_DIR", "not-for-codex",
                 "GLEANER_TEST_SECRET", "do-not-leak",
                 "OPENAI_API_KEY", "do-not-leak");
     }

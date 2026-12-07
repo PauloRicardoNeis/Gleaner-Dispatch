@@ -43,7 +43,8 @@ dispatch/RunService  ── RunJob ──────────────►
 - `AgentExecutor` is the interface a tool implements. The runner picks the one whose `type()`
   matches the executor's `type` in `config/routes.yaml` (`claude_code`, `codex`).
 - `CliAgentExecutor` holds everything that is the same for any CLI agent on this computer: the
-  worktree and branch, committing, delivery, the outbox, the transcript. `RunnerTools` runs its
+  worktree and branch, committing, delivery, the outbox, the transcript, and the check of the
+  settings against the agent's rule of forbidden arguments (at startup and for every run). `RunnerTools` runs its
   git and gh steps, `AgentProcess` the agent's process.
 - `ClaudeCodeExecutor` and `CodexExecutor` add only what is their own: the command line (which is
   also where the agent is confined), the environment variables the agent gets, and how to read
@@ -142,11 +143,11 @@ read-only, and write the final answer to `data/outbox/<task-id>-run-<id>.md`.
 
 Where the two differ:
 
-| | Claude Code | Codex |
+| | Claude Code | Codex (as asked for; see the table of what was confirmed) |
 |---|---|---|
-| What confines a code task | A permission mode and a list of allowed tools and commands | A sandbox, `workspace-write`: commands can write inside the worktree and nowhere else, and have no network |
-| What confines a chat task | Only read-only tools exist for it | The `read-only` sandbox |
-| Commits | The agent may commit itself (`git commit` is on the list); the runner commits what is left | The runner makes the commit. In a worktree git's own files live in your repository's `.git` folder, outside the sandbox, so the agent most likely cannot commit itself (not tried) |
+| What confines a code task | A permission mode and a list of allowed tools and commands | Codex's own sandbox, asked for with `--sandbox workspace-write`: the agent's commands are meant to write only in the folder it works in, the worktree. What the sandbox really allows was not verified, see below |
+| What confines a chat task | Only read-only tools exist for it | Codex's sandbox, asked for with `--sandbox read-only` |
+| Commits | The agent may commit itself (`git commit` is on the list); the runner commits what is left | The runner commits what is left. In a worktree git's own files live in your repository's `.git` folder, outside the folder the sandbox is asked to allow, so the agent probably cannot commit itself (not tried) |
 | The final answer | The `result` line at the end of its output | A file it is told to write (`--output-last-message`), kept outside the folder it works in and deleted after the run |
 | Whether it worked | Exit code and the `result` line's `is_error` | Exit code |
 | A turn limit | `max-turns` | None; only the task's `max_minutes` |
@@ -160,14 +161,14 @@ Asset tasks are not supported yet.
 |---|---|---|
 | One worktree and fresh branch per run; never on main | The agent works in `data/worktrees/run-<id>` on `gleaner/<task>-<run>`. The only commands run in your own checkout are `fetch`, `worktree add/remove` and deleting an empty run branch; your working tree, index and current branch are never touched. A job whose branch equals the base branch is refused. | `CliAgentExecutor.runCodeTask` |
 | Never push to main | The only push is `git push origin refs/heads/<run branch>:refs/heads/<run branch>`. The agent itself has no permission to push. | `openDraftPullRequest` |
-| Headless mode with an allowlist | Claude Code: `--permission-mode acceptEdits` plus `--allowedTools`. In headless mode nobody can approve anything, so whatever is not on the list is refused, and the run's message counts the refusals. Codex: `--sandbox workspace-write` plus `-c approval_policy=never`, so nothing is asked and what the sandbox does not allow fails. The sandbox mode is fixed in the code, not a setting. | `ClaudeCodeExecutor.command`, `CodexExecutor.command` |
-| No "skip permissions" | Refused at startup, even if someone puts them in the settings. Claude Code: `--dangerously-skip-permissions` and the `bypassPermissions` mode. Codex: `--dangerously-bypass-approvals-and-sandbox`, `--dangerously-bypass-hook-trust`, `--yolo` and the `danger-full-access` sandbox, also when written as `-c sandbox_mode=...`. | `ClaudeCodeExecutor.command`, `CodexExecutor.command` |
-| No API keys or .env files | The agent's process gets only the environment variables on its `env-passthrough` list (PATH, HOME and a few more). Nothing is copied into the worktree: it holds only what git tracks, so untracked files such as `.env` are simply not there. | `CliAgentExecutor.runAgent` |
+| Headless mode with an allowlist | Claude Code: `--permission-mode acceptEdits` plus `--allowedTools`. In headless mode nobody can approve anything, so whatever is not on the list is refused, and the run's message counts the refusals. Codex: `--sandbox workspace-write` plus `-c approval_policy=never`, so nothing is asked and what the sandbox does not allow is meant to fail. The sandbox mode is fixed in the code, not a setting. The runner asks for the sandbox; Codex enforces it, and that was not verified. | `ClaudeCodeExecutor.command`, `CodexExecutor.command` |
+| No "skip permissions" | Refused at startup, even if someone puts them in the settings. Claude Code: `--dangerously-skip-permissions` and the `bypassPermissions` mode. Codex: every argument that sets, widens or switches off the sandbox or the approvals, or moves the agent to another folder; the list is under "Settings". | `CliAgentExecutor.refuseForbidden`, `ClaudeCodeExecutor.forbiddenArgument`, `CodexArguments` |
+| No API keys or .env files | The agent's process gets only the environment variables on the shared `env-passthrough` list (PATH, HOME and the like) and the few on its own. Nothing is copied into the worktree: it holds only what git tracks, so untracked files such as `.env` are simply not there. | `CliAgentExecutor.runAgent` |
 | Wall-clock timeout | `max_minutes` of the task. When it passes, the agent's whole process tree is stopped (frozen so nothing new can start, asked to end, killed after `kill-grace`) and the run ends as `timed_out`. | `Runner`, `ProcessTree` |
 | Stop at 1.5x the cost estimate | Usage is read every 2 minutes while a run is active; a run during which the plan's longest window rose by more than 1.5 times its estimate is cancelled. See "The 1.5x stop". | `RunService.stopOverruns` |
 | One run per plan | `RunService.start` refuses a second run on a plan with an active one (HTTP 409 for run-now). | `RunService` |
 | Output is a branch or draft PR; nothing merges | Pull requests are always opened with `--draft`. There is no code that merges. | `openDraftPullRequest` |
-| Untrusted input runs read-only | Chat tasks run in an empty folder with no way to change anything: Claude Code has web tools but none that write or run, Codex runs in its `read-only` sandbox. Code tasks have no web access by default. | `chat-tools`, `allowed-tools`, `CodexExecutor.command` |
+| Untrusted input runs read-only | Chat tasks run in an empty folder: Claude Code has web tools but none that write or run, Codex is started with its `read-only` sandbox (not verified). Code tasks have no web access by default. | `chat-tools`, `allowed-tools`, `CodexExecutor.command` |
 | Kill switch | "Pause everything" cancels every active run and "pause one plan" cancels that plan's run; the tasks go back to `ready`. `POST /api/runs/{id}/cancel` stops one run. | `PauseService`, `RunService.cancelBecausePaused` |
 | Audit | The `run` row keeps the prompt as sent, both usage readings and the result link; the transcript keeps every line the agent printed and every git command the runner ran. | `RunRepository`, `Transcript` |
 
@@ -186,17 +187,21 @@ Things to know that the guardrails do **not** cover:
   `Read`, which allows reading any file your user can read. Narrow it (for example `Read(./**)`)
   if that matters to you; this has not been tried.
 - **Your own Codex settings still apply too.** A `codex exec` run reads `~/.codex/config.toml`
-  (or `CODEX_HOME`), with its MCP servers, hooks, rules and profiles. The sandbox and the
-  approval policy on the command line win over what the file says about those two, but an MCP
-  server you configured is started for the agent as well. `--ignore-user-config` and
-  `--ignore-rules` switch the file and the rules off; add them under `codex.extra-args` if you
-  want that. This has not been tried.
-- **Codex's sandbox is Codex's own.** The runner asks for it and trusts it. How well it holds
-  differs by system (Seatbelt on macOS, Landlock on Linux, a newer sandbox on Windows that may
-  need a one-time setup), and none of them was tried here. The `read-only` sandbox still lets the
-  agent *read* any file your user can read.
-- **`codex.extra-args` can widen the sandbox**, for example `--add-dir <folder>` or
-  `-c sandbox_workspace_write.network_access=true`. Only switching it off is refused.
+  (or `CODEX_HOME`), with its MCP servers, hooks, rules and profiles. The runner's settings cannot
+  widen the sandbox, but that file can: the sandbox mode and the approval policy on the command
+  line should win over what the file says about those two (not verified), while other keys in it,
+  such as `sandbox_workspace_write.writable_roots` or `network_access`, are yours and are not
+  overridden. An MCP server you configured is started for the agent as well.
+  `--ignore-user-config` switches the file off; add it under `codex.extra-args` if you want that.
+  This has not been tried.
+- **Codex's sandbox is Codex's own, and nothing about it was verified.** The runner asks for it
+  with `--sandbox` and trusts it. The help text only names the modes. From Codex's documentation
+  as remembered, not checked: `workspace-write` lets commands write in the working folder and
+  probably in the temporary folders too, and gives them no network; `read-only` still lets the
+  agent *read* any file your user can read; and how the sandbox is enforced differs by system
+  (Seatbelt on macOS, Landlock on Linux, a newer sandbox on Windows that may need a one-time
+  setup). **Whether it is enforced at all on Windows when started this way was not checked.**
+  Until a real run has shown it, treat a Codex code task as able to write wherever your user can.
 - **git and gh run with the daemon's full environment**, because they need your SSH agent or
   credential helper. They are the runner's own steps, not the agent's.
 - **Commit signing is switched off** for the commit the runner makes (`commit.gpgsign=false`),
@@ -241,18 +246,34 @@ The ones you are most likely to change:
 | `claude-code.max-turns` | `40` | The agent stops after this many turns. |
 | `claude-code.chat-tools`, `chat-allowed-tools`, `chat-permission-mode` | read-only tools, `dontAsk` | The same for chat tasks. |
 | `claude-code.extra-args` | none | Extra arguments, one list item each. |
-| `claude-code.env-passthrough` | PATH, HOME, ... | The only environment variables the agent gets. `ANTHROPIC_API_KEY` is deliberately not on it: with that variable set, Claude Code bills the API instead of your subscription. |
+| `claude-code.env-passthrough` | `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_GIT_BASH_PATH` | Variables only Claude Code needs, added to the shared `env-passthrough` below. `ANTHROPIC_API_KEY` is deliberately not on it: with that variable set, Claude Code bills the API instead of your subscription. |
 | `codex.command` | `codex` | The program to start, as for Claude Code. On Windows see below. |
-| `codex.extra-args` | none | Extra arguments for `codex exec`, one list item each. |
-| `codex.env-passthrough` | PATH, HOME, CODEX_HOME, ... | The only environment variables the agent gets. `OPENAI_API_KEY` and `CODEX_API_KEY` are deliberately not on it, so a run cannot be billed to the API by accident. |
+| `codex.extra-args` | none | Extra arguments for `codex exec`, one list item each. Some are refused, see below. |
+| `codex.env-passthrough` | `CODEX_HOME` | The same for Codex. `OPENAI_API_KEY` and `CODEX_API_KEY` are deliberately not on it, so a run cannot be billed to the API by accident. |
+| `env-passthrough` | PATH, HOME, ... | The environment variables every agent gets: what the operating system and any program need. An agent gets these, the few on its own list, and nothing else. |
 | `max-concurrent-runs` | `2` | Worker threads. More jobs wait as `queued`. |
 | `kill-grace` | `PT5S` | How long a process gets to stop by itself before it is killed. |
 | `gh-command`, `git-command`, `tool-timeout` | `gh`, `git`, `PT5M` | The helper programs, and the limit for one git or gh command. |
 
 The executor's `model` in `config/routes.yaml` becomes `--model`, for both agents.
 
-Codex has no setting for the sandbox on purpose: a code task always gets `workspace-write` and a
-chat task `read-only`.
+Codex has no setting for the sandbox on purpose: a code task is always started with
+`workspace-write` and a chat task with `read-only`. The settings cannot change that either. These
+are refused at startup when they appear in `codex.extra-args` or after the program in
+`codex.command`:
+
+- the flags `--sandbox` / `-s`, `--ask-for-approval` / `-a`, `--approve-for-me`,
+  `--dangerously-bypass-approvals-and-sandbox`, `--dangerously-bypass-hook-trust`, `--yolo`,
+  `--full-auto`, `--add-dir`, `--cd` / `-C`, `--worktree` and `--trust`, also cut short (`--sand`);
+- any `-c` / `--config` override whose key, or a part of whose dotted key, starts with `sandbox`,
+  `approval`, `permission` or `default_permission`, whatever the value: `sandbox_mode`,
+  `sandbox_workspace_write.network_access`, `approval_policy`, `approvals_reviewer` and so on.
+
+The arguments are read by flag name and by key, the way a command line parser reads them, not
+searched for words, so a value written with TOML escapes does not get past. The list is made from
+`codex --help` of version 0.169.1; a flag that a later version adds is not on it. To let a Codex
+task write somewhere else or use the network, change `~/.codex/config.toml` yourself; the runner
+will not do it for you.
 
 ## On Windows
 
@@ -276,11 +297,15 @@ What follows:
   characters above. To avoid `cmd.exe` altogether, use the native installer (`claude.exe`), or set
   `claude-code.command` to `[node, <path to cli.js>]`.
 - Codex installed with npm is `codex.cmd` too, and the same rule holds for `codex.extra-args` and
-  the executor's `model`. With the default settings nothing on its command line has such a
-  character, unless the path of your temporary folder does (the answer file lives there). To avoid
-  `cmd.exe`, set `codex.command` to node and the script the batch file starts:
+  the executor's `model`. To avoid `cmd.exe`, set `codex.command` to node and the script the batch
+  file starts:
   `[node, "C:/Users/you/AppData/Roaming/npm/node_modules/@openai/codex/bin/codex.js"]`
   (`npm root -g` prints the folder that holds `@openai`).
+- One argument of every Codex run is not a setting: the path of the answer file, which is in your
+  temporary folder (`TEMP`). If that path contains `&`, `^`, `!` or `%`, for example because your
+  user name does, **every** Codex run through `codex.cmd` fails with "is a batch file, and the
+  argument ... cannot be passed to one safely". The fix is the same: point `codex.command` at node
+  and the script.
 - Claude Code on Windows needs Git Bash. If it is not in the usual place, set
   `CLAUDE_CODE_GIT_BASH_PATH`; it is on the `env-passthrough` list.
 
@@ -364,15 +389,20 @@ inside the program file or is a guess, and says so.
 | `codex exec` is the headless mode | In the help: "Run Codex non-interactively". |
 | The prompt on standard input | In the help: without a prompt argument "instructions are read from stdin". Not run. |
 | `--json` prints events as JSON lines | In the help. Not run. |
-| `--sandbox workspace-write` and `read-only` | In the help as possible values. What exactly `workspace-write` lets a command write, and that it has no network, is from Codex's documentation as remembered, not from the help. Not run. |
+| `--sandbox workspace-write` and `read-only` | In the help as possible values, described only as "the sandbox policy to use when executing model-generated shell commands". Not run. |
+| A code task can write in its worktree and nowhere else | **Not confirmed.** It is what the flag asks for. The help does not say what `workspace-write` allows; from memory of the documentation it also allows the temporary folders. Not run on any system. |
+| A code task has no network | From memory of the documentation; not in the help. Not run. |
+| A chat task can change nothing | **Not confirmed.** It is what `read-only` asks for. Not run. |
+| The sandbox is enforced on Windows | **Not checked at all.** The install has a `codex-windows-sandbox-setup.exe`, which suggests a setup step; whether a run started by the runner is sandboxed without it is unknown. |
+| The command line wins over `~/.codex/config.toml` for the sandbox mode and the approval policy | Assumed, as is usual for a flag and a `-c` override. Not run. |
 | `-c approval_policy=never` | `-c key=value` is in the help. `--ask-for-approval` exists only on plain `codex`, not on `codex exec`, hence the config key; that the key is spelled `approval_policy` was checked only by finding the word inside the program file. An unquoted `never` is used because the help says a value that is not TOML is taken as a plain string (and a quote could not be passed to `codex.cmd`). Not run. |
 | `--output-last-message <file>` holds the final answer | In the help: "file where the last message from the agent should be written". That the file is written by Codex itself and so also under the `read-only` sandbox is a guess. Not run. |
 | `--skip-git-repo-check` | In the help. That Codex refuses to start outside a git repository without it was not tried. |
 | `--color never`, `--model` | In the help. |
 | Exit code 0 on success, non-zero on failure | **A guess.** The help says nothing about exit codes. The failure path was only tested with the fake program. |
 | The events `{"type":"error","message":...}` and `{"type":"turn.failed","error":{"message":...}}`, read for the reason of a failure | The names `turn.failed`, `turn.completed`, `item.completed` and `agent_message` are found inside the program file; the field names are from memory. If they are wrong, the run's message falls back to the last lines of the error output; nothing else depends on them. |
-| The flags refused at startup | `--dangerously-bypass-approvals-and-sandbox`, `--dangerously-bypass-hook-trust` and `danger-full-access` are in the help. `--yolo` is not; the word is inside the program file and it is refused to be safe. |
-| The agent cannot commit in a worktree under `workspace-write` | A guess from how git worktrees are laid out. Either way the runner commits what is left. |
+| The arguments refused at startup | The flag names are from the two help texts, except `--yolo` and `--full-auto`, which are older names refused to be safe (`yolo` is inside the program file, `full-auto` is not). The config keys `sandbox_mode`, `sandbox_permissions`, `approval_policy`, `approvals_reviewer`, `default_permissions`, `writable_roots` and `network_access` are found inside the program file. That Codex accepts a long flag cut short is not known; it is refused in case it does. Whether there are other ways to widen the sandbox from the command line is not known. |
+| The agent cannot commit in a worktree under `workspace-write` | A guess from how git worktrees are laid out, and only as good as the sandbox. Either way the runner commits what is left. |
 | The sign-in is found with only the `env-passthrough` variables | **Not checked on any system.** If a run fails with a sign-in error, compare `env` with the list. |
 | How a run is stopped (timeout, cancel) | Only tested with the fake Claude program; Codex goes through the same code. How Codex itself reacts to being stopped was not tried. |
 | Whether runs show up in the Codex usage collector | Not tried. Runs are not started with `--ephemeral`, so they leave session files like any other Codex session. |
