@@ -16,6 +16,10 @@ server:
   port: ${GLEANER_PORT:8080}
 
 gleaner:
+  api:
+    # The names a request may be addressed to (the Host header, any port), and that a web page's
+    # Origin must have to change anything. Keeps web sites in your browser out of this API.
+    allowed-hosts: localhost,127.0.0.1,::1
   # Hand-edited YAML (plans.yaml, routes.yaml, tasks/) lives in config-dir; the database, transcripts
   # and the outbox in data-dir. Both sit in the app's home folder, which is found by itself: the
   # folder with config/plans.yaml in it, at or above the jar or the folder you start the app from
