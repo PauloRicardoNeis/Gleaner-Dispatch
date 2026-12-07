@@ -483,7 +483,8 @@ fn ask(app: &AppHandle, title: &str, message: &str, yes: &str) -> bool {
 
 fn make_sign_in(app: &AppHandle) -> Option<SignIn> {
     let exe = std::env::current_exe().ok()?;
-    let appimage = app.env().appimage.map(PathBuf::from);
+    // Set by the AppImage runtime to the AppImage file itself (Linux only).
+    let appimage = std::env::var_os("APPIMAGE").map(PathBuf::from);
     let program = sign_in::program(&exe, appimage.as_deref());
     match SignIn::new(&sign_in::entry_name(&app.config().identifier), &program) {
         Ok(sign_in) => Some(sign_in),
