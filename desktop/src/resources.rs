@@ -51,18 +51,78 @@ pub fn locate(candidates: &[PathBuf]) -> Result<Bundle, String> {
 /// development build the source tree's `desktop/resources/`.
 pub fn candidates(env_override: Option<PathBuf>, resource_dir: Option<PathBuf>) -> Vec<PathBuf> {
     let mut list = Vec::new();
-    list.extend(env_override);
-    list.extend(resource_dir);
+    list.extend(env_override.map(plain));
+    list.extend(resource_dir.map(plain));
     if cfg!(debug_assertions) {
         list.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("resources"));
     }
     list
 }
 
+/// Turns a Windows "verbatim" path (`\\?\C:\...`, `\\?\UNC\server\share\...`), which is what
+/// the app's resource folder comes back as on Windows, into the ordinary form. Java cannot load
+/// classes from a class path written the verbatim way: the installed app's backend failed with
+/// "Could not find or load main class ...JarLauncher" although the jar was fine. Other paths are
+/// returned as they are.
+pub fn plain(path: PathBuf) -> PathBuf {
+    let Some(text) = path.to_str() else {
+        return path;
+    };
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = text.strip_prefix(r"\\?\") {
+        let bytes = rest.as_bytes();
+        let drive = bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && bytes[2] == b'\\';
+        // Only a drive path is safe to shorten; anything else (a volume GUID, `..` that the
+        // verbatim form keeps literally) is left alone.
+        if drive && rest.len() < 260 && !rest.split('\\').any(|part| part == "." || part == "..") {
+            return PathBuf::from(rest);
+        }
+    }
+    path
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn verbatim_windows_paths_become_ordinary_ones() {
+        let p = |s: &str| plain(PathBuf::from(s));
+        assert_eq!(
+            p(r"\\?\C:\Users\Ana Ação\AppData\Local\Gleaner Dispatch"),
+            PathBuf::from(r"C:\Users\Ana Ação\AppData\Local\Gleaner Dispatch")
+        );
+        assert_eq!(
+            p(r"\\?\UNC\server\share\app"),
+            PathBuf::from(r"\\server\share\app")
+        );
+        // Left alone: not verbatim, or not safe to shorten.
+        assert_eq!(
+            p(r"C:\Program Files\app"),
+            PathBuf::from(r"C:\Program Files\app")
+        );
+        assert_eq!(
+            p("/usr/lib/Gleaner Dispatch"),
+            PathBuf::from("/usr/lib/Gleaner Dispatch")
+        );
+        assert_eq!(
+            p(r"\\?\Volume{0b1c}\app"),
+            PathBuf::from(r"\\?\Volume{0b1c}\app")
+        );
+        assert_eq!(p(r"\\?\C:\a\..\b"), PathBuf::from(r"\\?\C:\a\..\b"));
+    }
+
+    #[test]
+    fn the_resource_folder_is_used_in_its_ordinary_form() {
+        let list = candidates(None, Some(PathBuf::from(r"\\?\D:\Apps\Gleaner Dispatch")));
+        assert_eq!(list[0], PathBuf::from(r"D:\Apps\Gleaner Dispatch"));
+    }
 
     fn fill(root: &Path) {
         fs::create_dir_all(root.join("runtime").join("bin")).unwrap();
