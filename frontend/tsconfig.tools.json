@@ -12,5 +12,5 @@
     "noEmit": true,
     "strict": true
   },
-  "include": ["a11y", "playwright.config.ts"]
+  "include": ["a11y", "playwright.*.config.ts"]
 }

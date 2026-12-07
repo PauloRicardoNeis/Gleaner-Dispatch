@@ -1,5 +1,7 @@
 // Accessibility checks: Playwright opens every page of the dashboard on the demo data
 // (`npm run dev:demo`) and runs axe-core, the automated WCAG checker, on it. See a11y/README.md.
+// Named for its suite, and only used through `npm run a11y` (which passes --config), so a bare
+// `playwright test` never runs this suite in place of another one, or another in place of this.
 import { defineConfig } from "@playwright/test";
 
 export default defineConfig({

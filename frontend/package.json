@@ -12,7 +12,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "generate:api": "node scripts/generate-api.mjs",
-    "a11y": "playwright test"
+    "a11y": "playwright test --config playwright.a11y.config.ts"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.0",
