@@ -46,6 +46,36 @@
   --g-ls: 0.08em;
 }
 
+/*
+ * Light: a DRAFT, not used by the app (main.tsx forces dark). It exists so the component
+ * catalogue and the visual tests can show every part in both schemes, and so a light theme can
+ * be reviewed before anyone decides to offer it. Same meanings as dark: one accent (a deeper
+ * sage, so it reads on a light page), rust only for "needs you", no blue in the greys.
+ */
+[data-mantine-color-scheme="light"] {
+  color-scheme: light;
+
+  --g-page: #f3f4f1;
+  --g-surf-a: #ffffff;
+  --g-surf-b: #eaece8;
+  --g-line: #d3d8d1;
+  --g-thumb: #bcc3bb;
+
+  --g-text: #161917;
+  --g-muted: #545b55;
+  --g-dim: #858c86;
+
+  --g-acc: #4e6b43;
+  --g-acc-rgb: 78, 107, 67;
+  --g-on-acc: #ffffff;
+  --g-rust: #b0502a;
+  --g-rust-rgb: 176, 80, 42;
+  --g-ov-rgb: 0, 0, 0;
+
+  --g-shadow: 0 30px 60px -30px rgba(0, 0, 0, 0.25);
+  --g-hi: rgba(0, 0, 0, 0.04);
+}
+
 html,
 body {
   margin: 0;

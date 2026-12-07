@@ -47,7 +47,8 @@ const dark: MantineColorsTuple = [
 
 export const theme = createTheme({
   primaryColor: "sage",
-  primaryShade: 4,
+  // Dark (the app): the accent itself. Light (draft): a deeper sage that reads on a light page.
+  primaryShade: { light: 7, dark: 4 },
   colors: { sage, rust, dark },
   white: "#ECEFEA",
   black: "#101211",
@@ -70,7 +71,16 @@ export const theme = createTheme({
 /** Page and panel colours that Mantine derives from the dark scale, pinned to the spec's values. */
 export const cssVariablesResolver: CSSVariablesResolver = () => ({
   variables: {},
-  light: {},
+  // The light draft (see tokens.css); the app itself is dark only.
+  light: {
+    "--mantine-color-body": "#F3F4F1",
+    "--mantine-color-text": "#161917",
+    "--mantine-color-dimmed": "#545B55",
+    "--mantine-color-default": "#FFFFFF",
+    "--mantine-color-default-hover": "#EEF0EC",
+    "--mantine-color-default-border": "#D3D8D1",
+    "--mantine-color-placeholder": "#858C86",
+  },
   dark: {
     "--mantine-color-body": "#101211",
     "--mantine-color-text": "#ECEFEA",
