@@ -22,6 +22,8 @@ Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 # The app's own settings work here too, for example:
 #Environment=GLEANER_PORT=8080
 #Environment=GLEANER_DISPATCH_MODE=live
+# Java exits with 143 when systemd asks it to stop (SIGTERM): that is a clean stop, not a failure.
+SuccessExitStatus=143
 # Start it again if it crashes, but not after "systemctl --user stop".
 Restart=on-failure
 RestartSec=30

@@ -28,7 +28,9 @@ if [ -z "$jar" ]; then
     exit 1
 fi
 
-# Java 21 or newer: from GLEANER_JAVA_HOME, else JAVA_HOME, else the PATH, else (macOS) /usr/libexec/java_home.
+# Java 21 or newer, in the same order as service/windows/find-java.ps1 on Windows: GLEANER_JAVA_HOME,
+# JAVA_HOME, the PATH, ~/.jdks (JDKs downloaded by IntelliJ IDEA and Gradle), and on macOS
+# /usr/libexec/java_home.
 java_major() {
     "$1" -version 2>&1 | sed -n 's/.*version "\([0-9][0-9]*\).*/\1/p' | head -n 1
 }
@@ -38,6 +40,7 @@ for candidate in \
     "${GLEANER_JAVA_HOME:+$GLEANER_JAVA_HOME/bin/java}" \
     "${JAVA_HOME:+$JAVA_HOME/bin/java}" \
     "$(command -v java 2>/dev/null)" \
+    "$HOME"/.jdks/*/bin/java "$HOME"/.jdks/*/Contents/Home/bin/java \
     "$( [ -x /usr/libexec/java_home ] && home=$(/usr/libexec/java_home -v 21+ 2>/dev/null) && echo "$home/bin/java")"; do
     [ -n "$candidate" ] && [ -x "$candidate" ] || continue
     major=$(java_major "$candidate")
