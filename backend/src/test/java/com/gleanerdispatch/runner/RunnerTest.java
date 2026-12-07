@@ -197,7 +197,7 @@ class RunnerTest {
     private static RunnerProperties properties(int workers) {
         RunnerProperties defaults = RunnerFixtures.properties(List.of("claude"), List.of("gh"), List.of());
         return new RunnerProperties(workers, defaults.killGrace(), defaults.gitCommand(), defaults.ghCommand(),
-                defaults.toolTimeout(), defaults.claudeCode(), defaults.codex());
+                defaults.toolTimeout(), defaults.envPassthrough(), defaults.claudeCode(), defaults.codex());
     }
 
     private RunJob codeJob(long runId, String prompt, Duration timeout) {

@@ -6,9 +6,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -27,10 +27,15 @@ import tools.jackson.databind.ObjectMapper;
  * how to read how it went.
  *
  * <p>Codex confines the agent with a sandbox instead of a list of allowed tools. A code task
- * runs with {@code workspace-write}: it can write inside its worktree and nowhere else. A chat
- * task runs with {@code read-only}. Neither is ever asked for approval, because nobody is
- * there to answer; what the sandbox does not allow simply fails. The flags that switch the
- * sandbox or the approvals off are refused even if someone configures them.
+ * is started with {@code --sandbox workspace-write}, which asks Codex to let the agent's
+ * commands write in the folder it works in, the worktree. A chat task is started with
+ * {@code --sandbox read-only}. Neither is ever asked for approval, because nobody is there to
+ * answer. The runner only asks for the sandbox; enforcing it is Codex's part, and what exactly
+ * each mode allows on each operating system has not been verified (see docs/runner.md).
+ *
+ * <p>The settings cannot change any of that: arguments that set, widen or switch off the
+ * sandbox or the approvals, or that move the agent to another folder, are refused at startup
+ * ({@link CodexArguments}).
  *
  * <p>The final answer is read from a file Codex is told to write it to
  * ({@code --output-last-message}), outside the folder the agent works in.
@@ -39,8 +44,6 @@ import tools.jackson.databind.ObjectMapper;
 public class CodexExecutor extends CliAgentExecutor {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
-    /** Arguments and values that switch the sandbox or the approvals off. Never passed, whatever the settings say. */
-    private static final List<String> FORBIDDEN = List.of("dangerously-bypass", "danger-full-access", "--yolo");
 
     private final RunnerProperties.Codex codex;
 
@@ -53,10 +56,7 @@ public class CodexExecutor extends CliAgentExecutor {
     CodexExecutor(RunnerProperties properties, Map<String, String> daemonEnvironment) {
         super(properties, daemonEnvironment);
         this.codex = properties.codex();
-        // Fail at startup, not at 3 AM: build both command lines once so a forbidden flag is caught now.
-        Path anyFile = Path.of("answer.md");
-        command(null, false, anyFile);
-        command(null, true, anyFile);
+        checkSettings();
     }
 
     @Override
@@ -70,13 +70,28 @@ public class CodexExecutor extends CliAgentExecutor {
     }
 
     @Override
-    protected String commandSetting() {
-        return "gleaner.runner.codex.command";
+    protected String settingsBlock() {
+        return "gleaner.runner.codex";
     }
 
     @Override
-    protected List<String> envPassthrough() {
+    protected List<String> ownEnvPassthrough() {
         return codex.envPassthrough();
+    }
+
+    @Override
+    protected List<String> commandFromSettings(boolean chat) {
+        return command(null, chat, Path.of("answer.md"));
+    }
+
+    @Override
+    protected String forbiddenArgument(List<String> arguments) {
+        return CodexArguments.firstForbidden(arguments);
+    }
+
+    @Override
+    protected String forbiddenBecause() {
+        return "the runner sets the sandbox, the approvals and the working folder itself, and they cannot be changed or switched off";
     }
 
     @Override
@@ -108,6 +123,8 @@ public class CodexExecutor extends CliAgentExecutor {
      * @param answerFile where Codex writes its final message
      */
     public List<String> command(String model, boolean chat, Path answerFile) {
+        // Only what the settings add is checked; the sandbox flags below are the runner's own.
+        refuseForbidden(Stream.concat(codex.command().stream().skip(1), codex.extraArgs().stream()).toList());
         List<String> command = new ArrayList<>(codex.command());
         command.addAll(List.of("exec", "--json", "--color", "never",
                 "--sandbox", chat ? "read-only" : "workspace-write",
@@ -120,13 +137,6 @@ public class CodexExecutor extends CliAgentExecutor {
         }
         command.addAll(List.of("--output-last-message", answerFile.toString()));
         command.addAll(codex.extraArgs());
-        for (String argument : command) {
-            String lower = argument.toLowerCase(Locale.ROOT);
-            if (FORBIDDEN.stream().anyMatch(lower::contains)) {
-                throw new IllegalStateException("gleaner.runner.codex must not use '" + argument
-                        + "': agents never run with the sandbox or the approvals switched off.");
-            }
-        }
         return command;
     }
 
@@ -144,7 +154,12 @@ public class CodexExecutor extends CliAgentExecutor {
         Session(String model, boolean chat) throws IOException {
             // Not in the agent's folder: there it would end up in the commit, and a read-only task has no business writing.
             this.answerFile = Files.createTempFile("gleaner-codex-answer-", ".md");
-            this.command = CodexExecutor.this.command(model, chat, answerFile);
+            try {
+                this.command = CodexExecutor.this.command(model, chat, answerFile);
+            } catch (RuntimeException e) {
+                close(); // no session comes of this, so nobody else would remove the file
+                throw e;
+            }
         }
 
         @Override
