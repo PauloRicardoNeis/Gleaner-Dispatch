@@ -46,6 +46,11 @@ Then open:
 Without Node, leave out `-PwithFrontend`: the backend builds and runs the same, with the API and
 the command line but no dashboard. Stop it with Ctrl+C. Data stays in `data/` (a SQLite file, run
 transcripts, the outbox; not in Git). The API listens on 127.0.0.1 only, since there is no login.
+Web pages open in your browser cannot use it either: a request must be addressed to `localhost`,
+`127.0.0.1` or `::1`, and one that changes something must not come from another site (its
+`Origin`, when it has one, must be one of those names). The dashboard, the desktop app, the Vite dev
+server and the CLI pass; set `gleaner.api.allowed-hosts` to add a name, for example to reach the
+API from your phone later.
 
 In IntelliJ IDEA: File → Open → pick the `backend` folder, then run `GleanerDispatchApplication`.
 
