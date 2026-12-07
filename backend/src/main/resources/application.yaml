@@ -3,7 +3,7 @@ spring:
     name: gleaner-dispatch
   datasource:
     # SQLite keeps everything in one file. The folder is created on startup (see store.DataDirectory).
-    url: jdbc:sqlite:${gleaner.data-dir:../data}/gleaner.db
+    url: jdbc:sqlite:${gleaner.data-dir}/gleaner.db
     hikari:
       # SQLite allows one writer at a time; one connection avoids "database is locked" errors.
       maximum-pool-size: 1
@@ -16,9 +16,12 @@ server:
   port: ${GLEANER_PORT:8080}
 
 gleaner:
-  # Hand-edited YAML (plans.yaml, later routes and tasks) lives here. Relative to backend/.
-  config-dir: ${GLEANER_CONFIG_DIR:../config}
-  data-dir: ${GLEANER_DATA_DIR:../data}
+  # Hand-edited YAML (plans.yaml, routes.yaml, tasks/) lives in config-dir; the database, transcripts
+  # and the outbox in data-dir. Both sit in the app's home folder, which is found by itself: the
+  # folder with config/plans.yaml in it, at or above the jar or the folder you start the app from
+  # (see GleanerHome). Set GLEANER_HOME to name it, or the two folders one by one.
+  config-dir: ${GLEANER_CONFIG_DIR:${gleaner.home}/config}
+  data-dir: ${GLEANER_DATA_DIR:${gleaner.home}/data}
   scheduler:
     # How often the main loop runs (ISO-8601 duration). PT15M = every 15 minutes.
     tick-interval: PT15M
