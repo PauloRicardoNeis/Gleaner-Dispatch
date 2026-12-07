@@ -352,6 +352,26 @@
         }
       }
     },
+    "/api/collectors/claude/statusline": {
+      "post": {
+        "tags": [
+          "claude-status-line-controller"
+        ],
+        "operationId": "claudeStatusLine",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/tasks/{id}": {
       "get": {
         "tags": [
@@ -942,6 +962,7 @@
               "OAUTH_USAGE",
               "CLI",
               "LOGS",
+              "STATUSLINE",
               "OWN_RUNS",
               "MANUAL"
             ]
@@ -983,6 +1004,7 @@
               "OAUTH_USAGE",
               "CLI",
               "LOGS",
+              "STATUSLINE",
               "OWN_RUNS",
               "MANUAL"
             ]

@@ -2,15 +2,18 @@ package com.gleanerdispatch.runner;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.stream.Stream;
 
 /**
  * Stops a child process together with everything it started. CLI agents are often a small
@@ -21,7 +24,7 @@ import java.util.concurrent.TimeoutException;
  * missing from our list, and once its parent is dead it can no longer be found. So on Linux
  * and macOS the tree is frozen first (SIGSTOP, which a process cannot ignore and under which
  * it cannot start anything), then listed again until no new process turns up, and only then
- * told to stop.
+ * killed, without being woken up again.
  *
  * <p>Windows cannot freeze a process, but it remembers who started a process even after the
  * starter is gone. So there the tree is killed as listed, and then swept: anything started by
@@ -40,9 +43,18 @@ public final class ProcessTree {
     }
 
     /**
-     * Asks the process and all its descendants to stop (SIGTERM on Linux and macOS, so they can
-     * clean up; on Windows that is already a kill), waits up to {@code grace}, then kills whatever
-     * is still alive.
+     * Kills the process and all its descendants, then waits up to {@code grace} for them to be
+     * gone.
+     *
+     * <p>On Linux and macOS the tree is frozen first and then killed while still frozen, so no
+     * process in it runs again. It used to be asked to stop (SIGTERM) and woken up, to give it a
+     * chance to clean up. But a process that is woken up can start a child in its last moments,
+     * after it was listed and before it ends; that child is handed to the system's init process,
+     * where nothing can tell it came from this tree, and it keeps running. A program with several
+     * threads (a JVM, Node) does exactly that while it shuts down. The flaky ProcessTreeTest
+     * showed it on CI about one run in four. Agents are killed by cancel, time-out and shutdown
+     * only, where leaving nothing running matters more than a tidy exit; on Windows a stop was
+     * always a kill.
      */
     public static void kill(Process process, Duration grace) {
         kill(process.toHandle(), grace);
@@ -50,21 +62,52 @@ public final class ProcessTree {
 
     private static void kill(ProcessHandle root, Duration grace) {
         Set<ProcessHandle> all = freeze(root);
-        // A frozen process receives the request to stop as soon as it is woken again.
-        all.forEach(ProcessHandle::destroy);
-        signal("CONT", all);
+        // SIGKILL reaches a frozen process at once, and it never runs again.
+        all.forEach(ProcessHandle::destroyForcibly);
+        if (WINDOWS) {
+            sweep(all);
+        }
         CompletableFuture<?>[] exits = all.stream().map(ProcessHandle::onExit).toArray(CompletableFuture[]::new);
         try {
             CompletableFuture.allOf(exits).get(grace.toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException | ExecutionException e) {
-            // some are still alive; they are killed below
+            all.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-        all.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
-        if (WINDOWS) {
-            sweep(all);
+    }
+
+    /**
+     * Everything the process started, and everything those started, also when the process has already ended.
+     * Use this instead of {@link ProcessHandle#descendants()}, which is unsafe for a process that has ended.
+     *
+     * <p>A process keeps the id of its parent for good, and on Windows a dead process's id is soon given to
+     * another one. {@code descendants()} looks the parent's start time up among the living processes, and when
+     * the parent is dead it matches on the id alone: any unrelated process whose long-gone parent once had that
+     * id, with everything it started, then counts as ours. Killing those once took down processes the test
+     * machine itself needed. {@link ProcessHandle#children()} instead compares with the start time the handle
+     * remembers, so a process older than its supposed parent is never counted. And when the id now belongs to
+     * another process, a child that started after that one may be its child rather than ours, so it is left
+     * alone too.
+     */
+    public static List<ProcessHandle> descendants(ProcessHandle process) {
+        Set<ProcessHandle> found = new LinkedHashSet<>();
+        List<ProcessHandle> generation = List.of(process);
+        while (!generation.isEmpty()) {
+            generation = generation.stream().flatMap(ProcessTree::children).filter(found::add).toList();
         }
+        return List.copyOf(found);
+    }
+
+    /** The processes this one started, leaving out those that may belong to a newer process holding its id. */
+    private static Stream<ProcessHandle> children(ProcessHandle parent) {
+        Optional<ProcessHandle> holder = ProcessHandle.of(parent.pid());
+        if (holder.isEmpty() || holder.get().equals(parent)) {
+            return parent.children();
+        }
+        Optional<Instant> reused = holder.get().info().startInstant();
+        return parent.children().filter(child -> reused.isPresent()
+                && child.info().startInstant().filter(started -> started.isBefore(reused.get())).isPresent());
     }
 
     /**
@@ -113,7 +156,7 @@ public final class ProcessTree {
     /** Kills what the listed processes started after they were listed, and what those started, until nothing new turns up. */
     private static void sweep(Set<ProcessHandle> seen) {
         for (int round = 0; round < MAX_ROUNDS; round++) {
-            List<ProcessHandle> fresh = List.copyOf(seen).stream().flatMap(ProcessHandle::descendants)
+            List<ProcessHandle> fresh = List.copyOf(seen).stream().flatMap(process -> descendants(process).stream())
                     .filter(seen::add).toList();
             if (fresh.isEmpty()) {
                 break;
@@ -136,13 +179,13 @@ public final class ProcessTree {
         seen.add(root);
         if (WINDOWS) {
             // Nothing can be frozen here; kill() sweeps up afterwards instead.
-            root.descendants().forEach(seen::add);
+            seen.addAll(descendants(root));
             return seen;
         }
         signal("STOP", List.of(root));
         int quietLooks = 0;
         for (int round = 0; round < MAX_ROUNDS && quietLooks < QUIET_LOOKS; round++) {
-            List<ProcessHandle> fresh = root.descendants().filter(seen::add).toList();
+            List<ProcessHandle> fresh = descendants(root).stream().filter(seen::add).toList();
             if (fresh.isEmpty()) {
                 quietLooks++;
                 if (!pause()) {

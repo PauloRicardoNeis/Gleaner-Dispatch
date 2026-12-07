@@ -31,3 +31,11 @@ export function isTyping(event: KeyboardEvent): boolean {
   const tag = target.tagName;
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
 }
+
+/**
+ * True while a dialog (the command search, the reading form) is open over the page. Keys pressed
+ * then belong to the dialog, so neither the frame's keys nor a page's keys may act on them.
+ */
+export function isDialogOpen(): boolean {
+  return document.querySelector('[role="dialog"], [role="alertdialog"]') != null;
+}

@@ -5,12 +5,12 @@
 //
 // Keys: J/K move, A approve, E edit, N new task, G group by plan or status, / filter, Esc close.
 import { Button, SegmentedControl, TextInput } from "@mantine/core";
-import { useHotkeys } from "@mantine/hooks";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useTaskAction } from "../api/queries";
 import { useModel } from "../api/useModel";
 import { G_ALONE_EVENT } from "../components/frame/actions";
+import { usePageKeys } from "../components/frame/usePageKeys";
 import { Kbd, Meter, Notice, StatusDot } from "../components/ui/parts";
 import { FilterChips, FilterGroup, PageBar, Panes, StatusBar, type FilterOption } from "../components/ui/panes";
 import { backlogGroups, FILTER_LANES, matches, type BacklogFilters, type BacklogGroup, type GroupBy, type LaneFilter } from "../lib/backlog";
@@ -78,7 +78,7 @@ export function BacklogPage() {
     select(next.id);
     document.getElementById(`task-row-${next.id}`)?.scrollIntoView({ block: "nearest" });
   };
-  useHotkeys([
+  usePageKeys([
     ["j", () => move(1)],
     ["k", () => move(-1)],
     ["ArrowDown", () => move(1)],
@@ -247,7 +247,7 @@ function TaskTable({
     return <Notice>No tasks match the filters.</Notice>;
   }
   return (
-    <div className={phone ? "b-list" : "g-table b-table"} role="listbox" aria-label="Tasks">
+    <div className={phone ? "b-list" : "g-table b-table"} role="group" aria-label="Tasks">
       {!phone && (
         <div className="g-tr g-th" aria-hidden>
           <span className="b-c-n">#</span>
@@ -269,8 +269,7 @@ function TaskTable({
                 key={view.id}
                 id={`task-row-${view.id}`}
                 type="button"
-                role="option"
-                aria-selected={view.id === selectedId}
+                aria-current={view.id === selectedId || undefined}
                 className="g-tr"
                 onClick={() => onSelect(view.id)}
               >
@@ -335,7 +334,7 @@ function GroupHeader({ group }: { group: BacklogGroup }) {
 function PhoneRow({ view, selected, onSelect }: { view: TaskView; selected: boolean; onSelect: (id: string) => void }) {
   return (
     <>
-      <button type="button" role="option" aria-selected={selected} className="b-prow" onClick={() => onSelect(view.id)}>
+      <button type="button" aria-current={selected || undefined} className="b-prow" onClick={() => onSelect(view.id)}>
         <StatusDot kind={laneDot(view.lane)} />
         <span className="b-prow-text">
           <b>{view.title}</b>

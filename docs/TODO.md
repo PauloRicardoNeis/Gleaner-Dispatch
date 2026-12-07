@@ -72,19 +72,21 @@ Legend: `[x]` done, `[~]` built but not yet proven against the real provider or 
 
 ### 10. Breadth (spec milestone 5)
 - [~] Codex local executor (`codex exec`, on a flow shared with Claude Code; its command line was checked against `--help` only)
-- [ ] Gemini usage collector (source still to verify)
+- [~] Gemini usage collector: Gemini CLI's Code Assist quota call with its Google sign-in (see docs/collectors.md); tested against a fake endpoint only
 - [ ] Cloud agent executors (Claude Code on the web, Codex cloud)
 - [x] Asset deliverables: asset tasks run in an empty folder where the agent may write, and the files it leaves go to `outbox/<task>-run-<id>/` (docs/runner.md); proven with a fake agent only
 - [~] Run as a background service on login (`service/`, see docs/service.md; the Windows scripts were tried with a throw-away copy, the scheduled task was never registered, and the Linux and macOS templates are untried)
 
 ## Known gaps and follow-ups
 
-- [ ] Claude fallback source (parsing the `/usage` screen) is not built; Claude has one source
+- [~] Claude fallback source: Claude Code's status line posts its `rate_limits` to `POST /api/collectors/claude/statusline` (see docs/collectors.md); tested with a recorded object only. Reading the `/usage` screen is not built
 - [ ] Plans without a working collector get no overrun stop and no learned costs (manual readings are too sparse)
 - [ ] A draft pull request has never been opened for real (`gh pr create` was only checked against its help text)
 - [x] The dashboard's API types were not regenerated after slice 7 (new optional run fields, `/api/estimates`)
 - [x] Any field of a task can be edited through the API, the command line and the dashboard (`PATCH /api/tasks/{id}`)
 - [x] Dashboard: "why now" of a run comes from the run id on its dispatch decision, and a run says whether it was started by hand
+- [x] Dashboard: automated accessibility checks (axe-core, WCAG 2.2 A/AA) of every page in CI; frontend/a11y/README.md
+- [ ] Dashboard: accessibility checks a machine cannot do (screen reader reading order, keyboard-only use, 200 % zoom) were never done
 - [ ] Dashboard: Storybook entries and visual regression tests (step 10 of the UI implementation plan)
 - [x] Windows: the runner starts and stops programs correctly (program lookup, argument quoting, batch files,
       environment names, killing the process tree), all backend tests run on Windows, and so does the `npm.cmd` build step
@@ -93,6 +95,7 @@ Legend: `[x]` done, `[~]` built but not yet proven against the real provider or 
 - [ ] Windows: no real Claude Code or Codex run has been made there; everything about starting agents is proven with fake programs only
 - [ ] The Codex sandbox was not tried: what `workspace-write` really allows, and whether it is enforced on Windows
 - [x] `main` branch exists and CI runs on GitHub (Linux and Windows for the backend)
+- [x] Web pages in a browser could reach the local API (a cross-site POST to 127.0.0.1 needs no preflight, so a site could press "run now"; DNS rebinding could read it): requests must be addressed to localhost and changes must not come from another site (`LocalOriginGuard`)
 
 ## Things only Paulo can check
 
@@ -108,6 +111,8 @@ dashboard, the command line and a failing run all behaved.
       both windows read)
 - [ ] An asset task on real Claude Code and Codex: `Edit(./**)` lets Claude Code write in its folder and nowhere else, and Codex's `workspace-write` sandbox does the same
 - [ ] Codex asset tasks: the three `-c sandbox_workspace_write...` overrides (no extra writable folders, no temporary folders) are accepted by a real `codex exec`, win over `~/.codex/config.toml`, and the final answer file is still written (docs/runner.md, "The command line")
+- [ ] Gemini quota call returns readings with the local Gemini CLI Google sign-in (sign in with `gemini`, start Gleaner, check the Plans page and the event log for `gemini/` failures)
+- [ ] Claude Code status line posts reach Gleaner and show `Gleaner · 5h …` (set `statusLine` as in docs/collectors.md, ask Claude one thing, look at the Plans page: samples marked STATUSLINE appear only when the usage endpoint fails)
 - [ ] Claude Code headless flags and allowed-tools list behave as expected on a real repo
 - [ ] Plan names and windows in `config/plans.yaml` match the real subscriptions
 - [ ] Reading Claude usage every 2 minutes during a run does not hit a rate limit

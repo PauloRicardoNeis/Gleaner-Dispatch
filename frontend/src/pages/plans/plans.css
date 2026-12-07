@@ -45,7 +45,7 @@
 }
 .p-plan-num {
   font-weight: 700;
-  color: var(--g-dim);
+  color: var(--g-dim-text);
 }
 .p-plan-num[data-ripe] {
   color: var(--g-acc);
