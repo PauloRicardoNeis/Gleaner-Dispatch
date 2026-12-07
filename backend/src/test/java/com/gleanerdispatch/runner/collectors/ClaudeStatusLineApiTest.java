@@ -42,6 +42,9 @@ class ClaudeStatusLineApiTest {
     MockMvc mvc;
 
     @Autowired
+    ClaudeStatusLine statusLine;
+
+    @Autowired
     @Qualifier("claudeCollector")
     ProviderCollector claude;
 
@@ -87,5 +90,17 @@ class ClaudeStatusLineApiTest {
                         .content("{\"model\": {\"display_name\": \"Opus\"}}"))
                 .andExpect(status().isOk())
                 .andExpect(content().string("Gleaner"));
+    }
+
+    @Test
+    void refusesWhatAWebPageCouldSendWithoutAPreflight() throws Exception {
+        String body = ClaudeCollectorTest.fixture("claude-statusline.json");
+        ClaudeStatusLine.Snapshot before = statusLine.latest();
+        for (MediaType simple : new MediaType[] {MediaType.TEXT_PLAIN, MediaType.APPLICATION_FORM_URLENCODED,
+                MediaType.MULTIPART_FORM_DATA}) {
+            mvc.perform(post("/api/collectors/claude/statusline").contentType(simple).content(body))
+                    .andExpect(status().isUnsupportedMediaType());
+        }
+        assertThat(statusLine.latest()).isSameAs(before);
     }
 }

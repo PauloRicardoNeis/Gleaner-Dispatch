@@ -120,7 +120,8 @@ How it is used:
 - Only `used_percentage` (a number from 0 up, capped at 100) and `resets_at` (seconds since 1970)
   are read. Everything else Claude Code sends (folder, model, session id, cost) is ignored and
   never stored or logged. Bodies over 256 KB are refused with 413, anything that is not a JSON
-  object with 400.
+  object with 400, and any content type other than `application/json` with 415 (so a web page
+  cannot post fake numbers to it without a CORS preflight, which the app does not allow).
 - Readings are kept in memory only. On the next tick the collector asks the usage endpoint first;
   only if that fails does it use the status line, and only readings younger than
   `statusline-max-age` (30 minutes). A window whose reset time has passed is left out.

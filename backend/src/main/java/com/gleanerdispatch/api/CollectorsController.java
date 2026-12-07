@@ -42,7 +42,10 @@ public class CollectorsController {
      * source, and answers one line of text for the status bar, such as
      * {@code Gleaner · 5h 23% · 7d 41%}. See docs/collectors.md for the command to set up.
      */
-    @PostMapping(path = "/api/collectors/claude/statusline", produces = MediaType.TEXT_PLAIN_VALUE)
+    // Only JSON: a web page can send text/plain to localhost without asking first (no CORS
+    // preflight), and must not be able to plant usage numbers that would start runs.
+    @PostMapping(path = "/api/collectors/claude/statusline", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.TEXT_PLAIN_VALUE)
     public String claudeStatusLine(@RequestBody String body) {
         if (body.length() > STATUS_LINE_LIMIT) {
             throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE, "The status line data is too large");
