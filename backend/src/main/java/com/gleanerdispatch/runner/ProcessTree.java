@@ -31,7 +31,10 @@ public final class ProcessTree {
 
     private static final boolean WINDOWS = HostOs.current().isWindows();
     /** A tree that still grows after this many looks is growing faster than we can catch it; go on with what we have. */
-    private static final int MAX_ROUNDS = 20;
+    private static final int MAX_ROUNDS = 40;
+    /** The tree counts as frozen after this many looks in a row, a pause apart, that found nothing new. */
+    private static final int QUIET_LOOKS = 3;
+    private static final long PAUSE_BETWEEN_LOOKS_MILLIS = 20;
 
     private ProcessTree() {
     }
@@ -72,19 +75,49 @@ public final class ProcessTree {
         }
     }
 
-    /** Freezes the process and its descendants where the system allows it, and returns all of them. */
+    /**
+     * Freezes the process and its descendants where the system allows it, and returns all of them.
+     *
+     * <p>One look that finds nothing new is not proof that the tree is frozen. A request to stop
+     * takes a moment to reach every thread of a process, so a program with several threads (a
+     * JVM, Node) can still start a child just after it was told to stop, and a child whose
+     * creation was already under way only shows up afterwards. So the tree is looked at again,
+     * a short pause apart, until several looks in a row find nothing new.
+     */
     private static Set<ProcessHandle> freeze(ProcessHandle root) {
         Set<ProcessHandle> seen = new LinkedHashSet<>();
         seen.add(root);
+        if (WINDOWS) {
+            // Nothing can be frozen here; kill() sweeps up afterwards instead.
+            root.descendants().forEach(seen::add);
+            return seen;
+        }
         signal("STOP", List.of(root));
-        for (int round = 0; round < MAX_ROUNDS; round++) {
+        int quietLooks = 0;
+        for (int round = 0; round < MAX_ROUNDS && quietLooks < QUIET_LOOKS; round++) {
             List<ProcessHandle> fresh = root.descendants().filter(seen::add).toList();
             if (fresh.isEmpty()) {
-                break;
+                quietLooks++;
+                if (!pause()) {
+                    break;
+                }
+            } else {
+                quietLooks = 0;
+                signal("STOP", fresh);
             }
-            signal("STOP", fresh);
         }
         return seen;
+    }
+
+    /** Waits a moment between two looks. False when the thread was interrupted, which ends the looking. */
+    private static boolean pause() {
+        try {
+            Thread.sleep(PAUSE_BETWEEN_LOOKS_MILLIS);
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
     }
 
     /**
