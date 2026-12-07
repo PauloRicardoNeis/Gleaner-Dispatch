@@ -14,10 +14,22 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-const APP: &str = env!("CARGO_BIN_EXE_gleaner-dispatch");
+/// The app to test: the one cargo built, or an installed one named by `GLEANER_E2E_APP` (the
+/// installers workflow installs each installer and runs these tests against the result).
+fn app() -> PathBuf {
+    std::env::var_os("GLEANER_E2E_APP")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_gleaner-dispatch")))
+}
 
+fn installed() -> bool {
+    std::env::var_os("GLEANER_E2E_APP").is_some()
+}
+
+/// The runtime, jar and config: an installed app's resource folder (`GLEANER_E2E_RESOURCES`),
+/// or the ones `./gradlew desktopResources` put in desktop/resources.
 fn resources() -> PathBuf {
-    std::env::var_os("GLEANER_DESKTOP_RESOURCES")
+    std::env::var_os("GLEANER_E2E_RESOURCES")
         .map(PathBuf::from)
         .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("resources"))
 }
@@ -32,11 +44,14 @@ fn free_port() -> u16 {
 
 /// The environment every start of the app and backend gets: a throw-away home, collectors off.
 fn app_command(home: &Path, port: u16) -> Command {
-    let mut command = Command::new(APP);
+    let mut command = Command::new(app());
+    if !installed() {
+        // An installed app must find its own resources; a freshly built one is shown them.
+        command.env("GLEANER_DESKTOP_RESOURCES", resources());
+    }
     command
         .env("GLEANER_HOME", home)
         .env("GLEANER_PORT", port.to_string())
-        .env("GLEANER_DESKTOP_RESOURCES", resources())
         .env("GLEANER_COLLECTORS_CLAUDE_ENABLED", "false")
         .env("GLEANER_COLLECTORS_CODEX_ENABLED", "false")
         .env("GLEANER_DISPATCH_MODE", "dry-run")
@@ -313,6 +328,7 @@ fn main() {
         "no bundled backend in {}: run ./gradlew desktopResources -PwithFrontend in backend/ first",
         resources().display()
     );
+    println!("testing {}", app().display());
     let tests: &[(&str, fn())] = &[
         (
             "starts_its_own_backend_and_quit_leaves_nothing",

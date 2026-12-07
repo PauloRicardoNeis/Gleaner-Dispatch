@@ -26,7 +26,7 @@ nothing is copied again, even if you delete an example.
 
 | System | Home |
 | --- | --- |
-| Windows | `%LOCALAPPDATA%\Gleaner Dispatch` (for example `C:\Users\you\AppData\Local\Gleaner Dispatch`) |
+| Windows | `%APPDATA%\Gleaner Dispatch` (for example `C:\Users\you\AppData\Roaming\Gleaner Dispatch`). The program itself is installed in `%LOCALAPPDATA%\Gleaner Dispatch`; the two are kept apart so an update or uninstall never touches your files. |
 | Linux | `~/.local/share/Gleaner Dispatch` (or `$XDG_DATA_HOME/Gleaner Dispatch`) |
 | macOS | `~/Library/Application Support/Gleaner Dispatch` |
 
