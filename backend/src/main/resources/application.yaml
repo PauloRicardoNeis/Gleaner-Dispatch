@@ -82,6 +82,7 @@ gleaner:
     default-routes:
       code: code-default
       chat: chat-default
+      asset: asset-default
   dispatch:
     # dry-run: only write "would run X on Y" to the event log and the decision table, start nothing.
     # live: start the chosen tasks on the runner, which launches real agents that spend real quota.
@@ -182,6 +183,11 @@ gleaner:
       # The only built-in tools a chat task has at all (--tools), and the ones it may use without asking.
       chat-tools: [Read, Glob, Grep, WebSearch, WebFetch]
       chat-allowed-tools: [WebSearch, WebFetch]
+      # Asset tasks: an empty folder the agent may write in, and nowhere else. "Edit(./**)" allows file
+      # edits (Write and Edit) under the run's own folder only; anything else that changes files is refused.
+      asset-permission-mode: dontAsk
+      asset-tools: [Read, Write, Edit, Glob, Grep, WebSearch, WebFetch]
+      asset-allowed-tools: ["Edit(./**)", WebSearch, WebFetch]
       # Added to the end of the command line as they are, one list item per argument.
       # The flags that switch permission checks off are refused at startup.
       extra-args: []
