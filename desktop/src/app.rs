@@ -7,7 +7,7 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use tauri::webview::NewWindowResponse;
@@ -23,7 +23,7 @@ use crate::args::Args;
 use crate::follower::Follower;
 use crate::home::{self, Home, HomeEnv};
 use crate::navigation::{self, Decision, ShellAction};
-use crate::settings::Settings;
+use crate::settings::{Settings, StateStore};
 use crate::sign_in::{self, SignIn};
 use crate::supervisor::{Config, Phase, Supervisor};
 use crate::tray::{self, Tray};
@@ -48,6 +48,8 @@ struct Shell {
     paused: Mutex<Option<bool>>,
     /// desktop-settings.json as last read or saved.
     settings: Mutex<Settings>,
+    /// desktop-state.json; everything that remembers something there goes through this.
+    state: Arc<StateStore>,
     /// The app's identifier, which names it to the system's notifications.
     identifier: String,
     /// The "start at sign-in" entry; None when this system's entry cannot be managed.
@@ -183,6 +185,7 @@ fn setup(app: &AppHandle, args: Args, updates: bool) {
         tray: OnceLock::new(),
         paused: Mutex::new(None),
         settings: Mutex::new(settings.clone()),
+        state: Arc::new(StateStore::new(&home.root)),
         identifier: app.config().identifier.clone(),
         sign_in: make_sign_in(app),
         updates,
@@ -557,7 +560,7 @@ fn start_event_follow(app: AppHandle) {
     std::thread::Builder::new()
         .name("event-follow".into())
         .spawn(move || {
-            let mut follower = Follower::new(app.state::<Shell>().home.root.clone());
+            let mut follower = Follower::new(app.state::<Shell>().state.clone());
             loop {
                 let shell = app.state::<Shell>();
                 if shell.quitting.load(Ordering::SeqCst) {
@@ -695,8 +698,7 @@ fn confirm_quit(app: &AppHandle, active: usize) -> bool {
 /// The first time the window is closed, says that the app keeps running in the tray.
 fn explain_tray_once(app: &AppHandle) {
     let shell = app.state::<Shell>();
-    let mut state = settings::load_state(&shell.home.root);
-    if state.tray_hint_shown {
+    if shell.state.read().tray_hint_shown {
         return;
     }
     notify::show(
@@ -705,8 +707,7 @@ fn explain_tray_once(app: &AppHandle) {
         "Closing the window keeps it running in the tray, so it can keep spending leftover quota. Quit it from the tray icon.",
         None,
     );
-    state.tray_hint_shown = true;
-    if let Err(e) = settings::save_state(&shell.home.root, &state) {
+    if let Err(e) = shell.state.update(|state| state.tray_hint_shown = true) {
         log::warn!("could not save {}: {e}", settings::STATE_FILE);
     }
 }

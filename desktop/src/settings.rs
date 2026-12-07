@@ -9,10 +9,16 @@
 //! over the old one, so a crash mid-write leaves the old file whole. Both are read tolerantly: a
 //! field that is missing or of the wrong kind takes its default, unknown fields are ignored,
 //! and a file that is not JSON at all is kept aside as `<name>.damaged` and replaced by defaults.
+//!
+//! `desktop-state.json` is changed from more than one thread (the window's, and the one that
+//! follows the event log), so it has one owner, [`StateStore`]: every change is a whole
+//! "read, alter, write" done in one turn, and no change can undo another.
 
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 
 use serde_json::{json, Map, Value};
 
@@ -169,7 +175,16 @@ pub fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let scratch = with_suffix(path, &format!(".{}.tmp", std::process::id()));
+    // A name of its own for every write, so two writes at once never share a scratch file.
+    static WRITES: AtomicU64 = AtomicU64::new(0);
+    let scratch = with_suffix(
+        path,
+        &format!(
+            ".{}-{}.tmp",
+            std::process::id(),
+            WRITES.fetch_add(1, Ordering::Relaxed)
+        ),
+    );
     let result = (|| {
         let mut file = fs::File::create(&scratch)?;
         file.write_all(bytes)?;
@@ -197,12 +212,45 @@ pub fn save_settings(home: &Path, settings: &Settings) -> io::Result<()> {
     write_object(&home.join(SETTINGS_FILE), &settings.to_json())
 }
 
-pub fn load_state(home: &Path) -> State {
-    State::from_json(&read_object(&home.join(STATE_FILE)))
+/// The one owner of `desktop-state.json`. Shared by everything in the app that remembers
+/// something there.
+pub struct StateStore {
+    path: PathBuf,
+    /// Held for the whole of a read or of a "read, alter, write".
+    turn: Mutex<()>,
 }
 
-pub fn save_state(home: &Path, state: &State) -> io::Result<()> {
-    write_object(&home.join(STATE_FILE), &state.to_json())
+impl StateStore {
+    /// The store of the state file in `home`.
+    pub fn new(home: &Path) -> Self {
+        StateStore {
+            path: home.join(STATE_FILE),
+            turn: Mutex::new(()),
+        }
+    }
+
+    /// The state as saved now.
+    pub fn read(&self) -> State {
+        let _turn = self.turn.lock().unwrap_or_else(|e| e.into_inner());
+        self.load()
+    }
+
+    /// Changes the state: reads what is saved, lets `change` alter it, and saves the result
+    /// (unless nothing changed), all in one turn. Returns the state as it is afterwards.
+    pub fn update(&self, change: impl FnOnce(&mut State)) -> io::Result<State> {
+        let _turn = self.turn.lock().unwrap_or_else(|e| e.into_inner());
+        let before = self.load();
+        let mut after = before.clone();
+        change(&mut after);
+        if after != before {
+            write_object(&self.path, &after.to_json())?;
+        }
+        Ok(after)
+    }
+
+    fn load(&self) -> State {
+        State::from_json(&read_object(&self.path))
+    }
 }
 
 #[cfg(test)]
@@ -213,7 +261,7 @@ mod tests {
     fn a_missing_file_gives_defaults() {
         let tmp = tempfile::tempdir().unwrap();
         assert_eq!(load_settings(tmp.path()), Settings::default());
-        assert_eq!(load_state(tmp.path()), State::default());
+        assert_eq!(StateStore::new(tmp.path()).read(), State::default());
     }
 
     #[test]
@@ -228,14 +276,8 @@ mod tests {
             },
         )
         .unwrap();
-        save_state(
-            &home,
-            &State {
-                tray_hint_shown: true,
-                ..Default::default()
-            },
-        )
-        .unwrap();
+        let state = StateStore::new(&home);
+        state.update(|s| s.tray_hint_shown = true).unwrap();
         assert_eq!(
             load_settings(&home),
             Settings {
@@ -243,7 +285,8 @@ mod tests {
                 ..Default::default()
             }
         );
-        assert!(load_state(&home).tray_hint_shown);
+        assert!(state.read().tray_hint_shown);
+        assert!(StateStore::new(&home).read().tray_hint_shown);
         // No scratch files are left.
         assert_eq!(fs::read_dir(&home).unwrap().count(), 2);
     }
@@ -300,21 +343,68 @@ mod tests {
     #[test]
     fn event_cursors_are_kept_per_backend() {
         let tmp = tempfile::tempdir().unwrap();
-        let mut state = load_state(tmp.path());
-        assert_eq!(state.event_cursor("C:\\Users\\João\\data"), None);
-        state
-            .event_cursors
-            .insert("C:\\Users\\João\\data".into(), json!(41));
-        save_state(tmp.path(), &state).unwrap();
-        let loaded = load_state(tmp.path());
+        let store = StateStore::new(tmp.path());
+        assert_eq!(store.read().event_cursor("C:\\Users\\João\\data"), None);
+        let after = store
+            .update(|state| {
+                state
+                    .event_cursors
+                    .insert("C:\\Users\\João\\data".into(), json!(41));
+            })
+            .unwrap();
+        assert_eq!(after.event_cursor("C:\\Users\\João\\data"), Some(41));
+        let loaded = StateStore::new(tmp.path()).read();
         assert_eq!(loaded.event_cursor("C:\\Users\\João\\data"), Some(41));
-        assert!(loaded.tray_hint_shown == state.tray_hint_shown);
+        assert!(!loaded.tray_hint_shown);
         let object = json!({"eventCursors": {"a": "x", "b": 3}});
         let state = State::from_json(object.as_object().unwrap());
         assert_eq!(
             (state.event_cursor("a"), state.event_cursor("b")),
             (None, Some(3))
         );
+    }
+
+    /// The window's thread and the event follower change different fields at the same time;
+    /// neither may write back an older copy of the other's field.
+    #[test]
+    fn changes_from_several_threads_never_undo_each_other() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = std::sync::Arc::new(StateStore::new(tmp.path()));
+        let threads: Vec<_> = (0..4)
+            .map(|t| {
+                let store = store.clone();
+                std::thread::spawn(move || {
+                    for i in 1..=25 {
+                        store
+                            .update(|state| {
+                                state.event_cursors.insert(format!("backend {t}"), json!(i));
+                                if t == 0 && i == 10 {
+                                    state.tray_hint_shown = true;
+                                }
+                            })
+                            .unwrap();
+                    }
+                })
+            })
+            .collect();
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        let state = StateStore::new(tmp.path()).read();
+        assert!(state.tray_hint_shown);
+        for t in 0..4 {
+            assert_eq!(state.event_cursor(&format!("backend {t}")), Some(25));
+        }
+        // No scratch files are left, and nothing was taken for damaged.
+        assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_change_that_changes_nothing_writes_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = StateStore::new(tmp.path());
+        store.update(|state| state.tray_hint_shown = false).unwrap();
+        assert!(!tmp.path().join(STATE_FILE).exists());
     }
 
     #[test]
