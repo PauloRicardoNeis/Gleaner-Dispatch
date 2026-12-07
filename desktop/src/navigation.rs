@@ -62,7 +62,8 @@ pub fn decide(url: &Url, backend_port: Option<u16>) -> Decision {
     if let Some(port) = backend_port {
         let same_origin = url.scheme() == "http"
             && url.host_str() == Some("127.0.0.1")
-            && url.port() == Some(port)
+            // Not `port()`: that is None for the scheme's own port (80), written out or not.
+            && url.port_or_known_default() == Some(port)
             && url.username().is_empty()
             && url.password().is_none();
         if same_origin {
@@ -109,6 +110,24 @@ mod tests {
         );
         assert_eq!(
             decide(&url("http://user:pw@127.0.0.1:8080/"), Some(8080)),
+            Decision::OpenOutside
+        );
+        // Port 80 is the one a web address leaves out; it is the backend's origin all the same.
+        assert_eq!(
+            decide(&url("http://127.0.0.1:80/"), Some(80)),
+            Decision::Allow
+        );
+        assert_eq!(
+            decide(&url("http://127.0.0.1/runs"), Some(80)),
+            Decision::Allow
+        );
+        assert_eq!(decide(&backend_page(80, "/"), Some(80)), Decision::Allow);
+        assert_eq!(
+            decide(&url("http://127.0.0.1/"), Some(8080)),
+            Decision::OpenOutside
+        );
+        assert_eq!(
+            decide(&url("https://127.0.0.1/"), Some(443)),
             Decision::OpenOutside
         );
         // While no backend is shown, its address is not allowed either.
