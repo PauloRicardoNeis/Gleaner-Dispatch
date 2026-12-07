@@ -80,6 +80,7 @@ val checkDesktopRuntime by tasks.registering {
                     // Never read real usage or start real agents from a check.
                     put("GLEANER_COLLECTORS_CLAUDE_ENABLED", "false")
                     put("GLEANER_COLLECTORS_CODEX_ENABLED", "false")
+                    put("GLEANER_COLLECTORS_GEMINI_ENABLED", "false")
                     put("GLEANER_DISPATCH_MODE", "dry-run")
                     remove("JAVA_TOOL_OPTIONS")
                     remove("_JAVA_OPTIONS")

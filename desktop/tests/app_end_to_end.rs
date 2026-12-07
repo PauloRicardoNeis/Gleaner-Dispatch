@@ -54,6 +54,7 @@ fn app_command(home: &Path, port: u16) -> Command {
         .env("GLEANER_PORT", port.to_string())
         .env("GLEANER_COLLECTORS_CLAUDE_ENABLED", "false")
         .env("GLEANER_COLLECTORS_CODEX_ENABLED", "false")
+        .env("GLEANER_COLLECTORS_GEMINI_ENABLED", "false")
         .env("GLEANER_DISPATCH_MODE", "dry-run")
         .env_remove("JAVA_TOOL_OPTIONS")
         .env_remove("_JAVA_OPTIONS")
@@ -328,6 +329,7 @@ fn attaches_to_a_backend_started_by_hand_and_never_stops_it() {
             .env("GLEANER_PORT", port.to_string())
             .env("GLEANER_COLLECTORS_CLAUDE_ENABLED", "false")
             .env("GLEANER_COLLECTORS_CODEX_ENABLED", "false")
+            .env("GLEANER_COLLECTORS_GEMINI_ENABLED", "false")
             .env_remove("JAVA_TOOL_OPTIONS")
             .env_remove("_JAVA_OPTIONS")
             // The home's name has accents; see backend::utf8_locale_fix for why Linux needs this.
