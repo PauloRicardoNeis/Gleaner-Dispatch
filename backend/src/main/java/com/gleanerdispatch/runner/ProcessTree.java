@@ -21,13 +21,7 @@ import java.util.concurrent.TimeoutException;
  * missing from our list, and once its parent is dead it can no longer be found. So on Linux
  * and macOS the tree is frozen first (SIGSTOP, which a process cannot ignore and under which
  * it cannot start anything), then listed again until no new process turns up, and only then
- * told to stop.
- *
- * <p>A process that has started children is killed outright while it is still frozen (SIGKILL
- * ends a stopped process without letting it run again). Woken up to stop politely, it could
- * start one more child on its way out, and once it is gone that child cannot be found: this made
- * children survive now and then on busy machines. Only processes without children are asked to
- * stop and given the grace period.
+ * killed, without being woken up again.
  *
  * <p>Windows cannot freeze a process, but it remembers who started a process even after the
  * starter is gone. So there the tree is killed as listed, and then swept: anything started by
@@ -46,35 +40,33 @@ public final class ProcessTree {
     }
 
     /**
-     * Stops the process and all its descendants. On Linux and macOS those that have started
-     * children are killed at once; the others are asked to stop (SIGTERM, so they can clean up).
-     * On Windows asking is already a kill. Waits up to {@code grace}, then kills whatever is
-     * still alive.
+     * Kills the process and all its descendants, then waits up to {@code grace} for them to be
+     * gone.
+     *
+     * <p>On Linux and macOS the tree is frozen first and then killed while still frozen, so no
+     * process in it runs again. It used to be asked to stop (SIGTERM) and woken up, to give it a
+     * chance to clean up. But a process that is woken up can start a child in its last moments,
+     * after it was listed and before it ends; that child is handed to the system's init process,
+     * where nothing can tell it came from this tree, and it keeps running. A program with several
+     * threads (a JVM, Node) does exactly that while it shuts down. The flaky ProcessTreeTest
+     * showed it on CI about one run in four. Agents are killed by cancel, time-out and shutdown
+     * only, where leaving nothing running matters more than a tidy exit; on Windows a stop was
+     * always a kill.
      */
     public static void kill(Process process, Duration grace) {
         Set<ProcessHandle> all = freeze(process.toHandle());
-        Set<ProcessHandle> polite = all;
-        if (!WINDOWS) {
-            // Still frozen, so the list of children is complete and cannot grow.
-            List<ProcessHandle> parents = all.stream().filter(p -> p.children().findAny().isPresent()).toList();
-            parents.forEach(ProcessHandle::destroyForcibly);
-            polite = new LinkedHashSet<>(all);
-            parents.forEach(polite::remove);
+        // SIGKILL reaches a frozen process at once, and it never runs again.
+        all.forEach(ProcessHandle::destroyForcibly);
+        if (WINDOWS) {
+            sweep(all);
         }
-        // A frozen process receives the request to stop as soon as it is woken again.
-        polite.forEach(ProcessHandle::destroy);
-        signal("CONT", polite);
         CompletableFuture<?>[] exits = all.stream().map(ProcessHandle::onExit).toArray(CompletableFuture[]::new);
         try {
             CompletableFuture.allOf(exits).get(grace.toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException | ExecutionException e) {
-            // some are still alive; they are killed below
+            all.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-        }
-        all.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
-        if (WINDOWS) {
-            sweep(all);
         }
     }
 
