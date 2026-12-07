@@ -3,7 +3,9 @@
 `npm run a11y` starts the dashboard on the demo data (`npm run dev:demo`, port 5199), opens every
 page at desktop (1280 × 800) and phone (390 × 844) size, plus the command search, and runs
 [axe-core](https://github.com/dequelabs/axe-core) on each against WCAG 2.2 levels A and AA. A
-page passes when axe reports nothing. The **Accessibility** workflow runs it on every pull
+page passes when axe reports nothing. Before the scan, each case checks that its page really
+rendered: the address is unchanged (no redirect) and its heading or landmark and some of the demo
+data are on screen, so a missing route or an empty page fails instead of passing. The **Accessibility** workflow runs it on every pull
 request that touches `frontend/`.
 
 Needs a Chromium for Playwright: either `npx playwright install chromium` once, or run it in the
