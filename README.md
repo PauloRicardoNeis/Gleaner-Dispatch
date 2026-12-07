@@ -36,7 +36,9 @@ folders under Program Files), skipping older ones. When `java` on your `PATH` is
 `java -jar build/libs/gleaner-dispatch-0.1.0.jar` from `backend/` does the same.
 The app finds its `config/` and `data/` folders by itself, wherever it is started from;
 `GLEANER_HOME` (the folder that holds `config/`), `GLEANER_CONFIG_DIR` and `GLEANER_DATA_DIR`
-override that.
+override that. Only one copy runs on a data folder at a time: the running one holds a lock on
+`data/backend.lock`, and a second one started on the same folder (on any port) stops at once and
+says so, because two would both dispatch tasks and write the same database.
 
 Then open:
 
