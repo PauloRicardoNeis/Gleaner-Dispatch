@@ -1338,6 +1338,13 @@
           },
           "costWindowId": {
             "type": "string"
+          },
+          "trigger": {
+            "type": "string",
+            "enum": [
+              "DISPATCHED",
+              "RUN_NOW"
+            ]
           }
         }
       },

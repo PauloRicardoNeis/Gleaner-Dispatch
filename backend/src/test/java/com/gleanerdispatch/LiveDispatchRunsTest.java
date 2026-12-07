@@ -50,6 +50,7 @@ import com.gleanerdispatch.dispatch.EstimateService;
 import com.gleanerdispatch.dispatch.PauseService;
 import com.gleanerdispatch.dispatch.Run;
 import com.gleanerdispatch.dispatch.RunService;
+import com.gleanerdispatch.dispatch.RunTrigger;
 import com.gleanerdispatch.dispatch.TaskEstimate;
 import com.gleanerdispatch.runner.RunStatus;
 import com.gleanerdispatch.runner.RunnerFixtures;
@@ -214,6 +215,7 @@ class LiveDispatchRunsTest {
         Run started = runs.recent(10).get(0);
         assertThat(runs.recent(10)).hasSize(1);
         assertThat(started.taskId()).isEqualTo("write-tests");
+        assertThat(started.trigger()).isEqualTo(RunTrigger.DISPATCHED);
         // The decision names the run it started; the skipped one names none.
         assertThat(first.get(0).runId()).isEqualTo(started.id());
         assertThat(first.get(1).runId()).isNull();
@@ -533,7 +535,7 @@ class LiveDispatchRunsTest {
     /** A finished run in the run table, with the cost it measured (or null for "not measured"). */
     private void pastRun(Task task, RunStatus status, Double actualCostPercent) {
         long id = runRepository.insert(task.id(), "claude-code-local", "test-plan", NOW.minus(Duration.ofDays(2)), List.of(),
-                task.prompt(), task.estimate().costPercent(), FIVE_HOUR);
+                task.prompt(), task.estimate().costPercent(), FIVE_HOUR, RunTrigger.DISPATCHED);
         runRepository.finish(id, status, NOW.minus(Duration.ofDays(2)).plusSeconds(600), List.of(), "A past run.", null, null, 0,
                 actualCostPercent);
     }

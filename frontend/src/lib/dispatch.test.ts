@@ -97,14 +97,19 @@ describe("modeLabel", () => {
 });
 
 describe("whyNow", () => {
+  const decision: DispatchDecision = { id: 7, decision: "LAUNCHED", runId: 3, reason: "first executor in route 'code-default'" };
+
   it("gives the reason of the decision that started the run", () => {
-    const decision: DispatchDecision = { id: 7, decision: "LAUNCHED", runId: 3, reason: "first executor in route 'code-default'" };
-    expect(whyNow(decision)).toBe("first executor in route 'code-default'");
-    expect(whyNow({ ...decision, reason: " " })).toBe("ripe quota was open and it was next in line");
+    expect(whyNow("DISPATCHED", decision)).toBe("first executor in route 'code-default'");
+    expect(whyNow("DISPATCHED", { ...decision, reason: " " })).toBe("ripe quota was open and it was next in line");
+  });
+
+  it("says plainly that a run was started by hand", () => {
+    expect(whyNow("RUN_NOW", null)).toBe("started by hand with Run now");
   });
 
   it("does not guess when no decision names the run", () => {
-    expect(whyNow(null)).toContain("no dispatcher decision names this run");
-    expect(whyNow(undefined)).toContain("started by hand");
+    expect(whyNow("DISPATCHED", null)).toContain("older than the decision log keeps");
+    expect(whyNow(undefined, undefined)).toContain("not recorded");
   });
 });

@@ -139,11 +139,17 @@ refuses every launch with `runner not connected`. It is a safety net, not a mode
 The `dispatch_decision` table gets rows on every tick: one per candidate task, or a single
 `idle` row. Each row has the mode, the task, the executor and plan (when one was picked), the
 decision, the reason, the plan's budget just before the task, and the task's estimate. A
-`launched` row also has the id of the run it started (`runId`), so a run's "why now" is exact:
-the dashboard asks `GET /api/dispatch/decisions?runId=<id>` and shows that row's reason. A run
-that no row names was started by hand (`run-now`), before decisions recorded their run (rows
-from before migration V7 have no `runId`), or so long ago that its row was deleted; the
-dashboard then says so instead of guessing from times.
+`launched` row also has the id of the run it started (`runId`).
+
+Each run also records how it was started, in `trigger`: `DISPATCHED` (the dispatcher picked
+it) or `RUN_NOW` (you started it by hand). Together they make a run's "why now" exact, with
+nothing guessed from times:
+
+- `RUN_NOW`: "started by hand".
+- `DISPATCHED`: the dashboard asks `GET /api/dispatch/decisions?runId=<id>` and shows that
+  decision's reason; if the decision is older than `keep-decisions`, it says so.
+- No `trigger`: the run is older than migration V7, which added both columns, and the
+  dashboard says it was not recorded.
 Rows older than `keep-decisions` (default 14 days) are deleted.
 
 The event log (type `dispatch`) is quieter. A line is written only when the set of picked

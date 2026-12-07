@@ -131,8 +131,8 @@ function buildState(start: number) {
   }));
 
   const runs: Json[] = [
-    { id: 3, taskId: "dead-code-web", executorId: "claude-code-local", planId: "claude-max", status: "RUNNING", createdAt: iso(start - 99 * MIN), startedAt: iso(start - 89 * MIN), usageBefore: [{ windowId: "claude-max.seven_day", usedPercent: 49.9, takenAt: iso(start - 89 * MIN) }], branch: "gleaner/dead-code-3", estimatePercent: 7, costWindowId: "claude-max.seven_day", prompt: "List unused exports and dead branches\nin the web module. Report only." },
-    { id: 2, taskId: "random-file-review", executorId: "codex-local", planId: "chatgpt-plus", status: "FAILED", createdAt: iso(start - 4 * HOUR), startedAt: iso(start - 4 * HOUR), endedAt: iso(start - 4 * HOUR + 41 * 1000), message: "no changes", estimatePercent: 3, actualCostPercent: 0.4, exitCode: 1 },
+    { id: 3, trigger: "DISPATCHED", taskId: "dead-code-web", executorId: "claude-code-local", planId: "claude-max", status: "RUNNING", createdAt: iso(start - 99 * MIN), startedAt: iso(start - 89 * MIN), usageBefore: [{ windowId: "claude-max.seven_day", usedPercent: 49.9, takenAt: iso(start - 89 * MIN) }], branch: "gleaner/dead-code-3", estimatePercent: 7, costWindowId: "claude-max.seven_day", prompt: "List unused exports and dead branches\nin the web module. Report only." },
+    { id: 2, trigger: "RUN_NOW", taskId: "random-file-review", executorId: "codex-local", planId: "chatgpt-plus", status: "FAILED", createdAt: iso(start - 4 * HOUR), startedAt: iso(start - 4 * HOUR), endedAt: iso(start - 4 * HOUR + 41 * 1000), message: "no changes", estimatePercent: 3, actualCostPercent: 0.4, exitCode: 1 },
     { id: 1, taskId: "tidy-readme", executorId: "claude-code-local", planId: "claude-max", status: "SUCCEEDED", createdAt: iso(start - 6 * HOUR), startedAt: iso(start - 6 * HOUR), endedAt: iso(start - 6 * HOUR + 6 * MIN), branch: "gleaner/tidy-readme-1", resultLink: "gleaner/tidy-readme-1", estimatePercent: 3, actualCostPercent: 3.2 },
   ];
 
@@ -151,7 +151,7 @@ function buildState(start: number) {
     tick,
     plans,
     dispatch: { mode: "DRY_RUN", paused: false, lastDecisionAt: iso(tick), plans: dispatchPlans, decisions: [
-      // The decision that started run 3; runs 1 and 2 have none (started by hand, or before decisions named their run).
+      // The decision that started run 3. Run 2 was started by hand; run 1 is older than the record of how runs start.
       { id: 7, tick: 41, at: iso(start - 99 * MIN), mode: "LIVE", taskId: "dead-code-web", taskTitle: "Find dead code in the web module", executorId: "claude-code-local", planId: "claude-max", decision: "LAUNCHED", reason: "first executor in route 'claude-first'", spendableBefore: 12.5, estimatePercent: 7, runId: 3 },
     ] as Json[] },
     tasks,
@@ -287,7 +287,7 @@ function handle(state: State, method: string, path: string, query: URLSearchPara
       if (t == null) return [404, { detail: "No such task" }];
       const next: Record<string, string> = { approve: "READY", pause: "PAUSED", resume: "READY", cancel: "CANCELLED" };
       if (m[2] === "run-now") {
-        const run = { id: state.runs.length + 1, taskId: t.id, planId: "chatgpt-plus", executorId: "codex-local", status: "RUNNING", createdAt: new Date().toISOString(), startedAt: new Date().toISOString(), estimatePercent: 5 };
+        const run = { id: state.runs.length + 1, trigger: "RUN_NOW", taskId: t.id, planId: "chatgpt-plus", executorId: "codex-local", status: "RUNNING", createdAt: new Date().toISOString(), startedAt: new Date().toISOString(), estimatePercent: 5 };
         state.runs.unshift(run);
         t.status = "RUNNING";
         return [200, run];

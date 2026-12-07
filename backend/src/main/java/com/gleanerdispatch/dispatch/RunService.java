@@ -133,14 +133,14 @@ public class RunService {
     // ---------------------------------------------------------------- starting
 
     /**
-     * Starts a run of the task on the executor and returns at once; the work goes on in the
-     * background. Whether the plan has quota to spare is the caller's business, not checked here.
+     * The dispatcher's way in: starts a run of the task on the executor (recorded as
+     * {@link RunTrigger#DISPATCHED}) and returns at once; the work goes on in the background. Whether the plan has quota to spare is the caller's business, not checked here.
      *
      * @throws RunConflictException  when the executor's plan already has an active run
      * @throws TaskConflictException when the task is not {@code ready}
      */
     public Run start(Task task, Executor executor) {
-        return start(task, executor, "dispatched");
+        return start(task, executor, RunTrigger.DISPATCHED);
     }
 
     /**
@@ -168,10 +168,10 @@ public class RunService {
                     .orElseThrow(() -> new RunConflictException(
                             "Route '%s' has no executor to run task '%s' on.".formatted(task.routeId(), taskId)));
         }
-        return start(task, executor, "run-now");
+        return start(task, executor, RunTrigger.RUN_NOW);
     }
 
-    private synchronized Run start(Task task, Executor executor, String trigger) {
+    private synchronized Run start(Task task, Executor executor, RunTrigger trigger) {
         List<Run> busy = runs.findActiveByPlan(executor.planId());
         if (!busy.isEmpty()) {
             throw new RunConflictException("Plan '%s' already has an active run (run %d, task '%s'). One run per plan at a time."
@@ -190,26 +190,31 @@ public class RunService {
         RunJob job = transaction.execute(status -> {
             backlog.markRunning(task.id());
             long id = runs.insert(task.id(), executor.id(), executor.planId(), now, usageBefore, prompt,
-                    estimate.percent(), costWindow);
+                    estimate.percent(), costWindow, trigger);
             RunPaths paths = runner.pathsFor(id, task.id());
             boolean code = task.workspace() != null && task.delivery().isForCode();
             String branch = code ? "gleaner/" + task.id() + "-" + id : null;
             runs.setWorkplace(id, branch, code ? paths.worktree().toString() : null, paths.transcript().toString());
             events.append(now, "run_started", "Run %d: task '%s' on %s (plan %s), %s"
-                    .formatted(id, task.id(), executor.id(), executor.planId(), trigger));
+                    .formatted(id, task.id(), executor.id(), executor.planId(), eventWord(trigger)));
             return new RunJob(id, task.id(), task.title(), task.kind(), prompt,
                     task.workspace() != null ? task.workspace().repo() : null,
                     task.workspace() != null ? task.workspace().baseBranch() : null,
                     task.delivery(), branch, Duration.ofMinutes(task.estimate().maxMinutes()),
                     executor.id(), executor.type(), executor.model(), paths);
         });
-        log.info("Run {} started: task '{}' on {} ({})", job.runId(), task.id(), executor.id(), trigger);
+        log.info("Run {} started: task '{}' on {} ({})", job.runId(), task.id(), executor.id(), eventWord(trigger));
         try {
             runner.submit(job, listener);
         } catch (RuntimeException e) {
             close(job.runId(), RunResult.failed("The runner did not accept the job: " + e.getMessage()), false);
         }
         return runs.findById(job.runId()).orElseThrow();
+    }
+
+    /** How the run_started event says who started the run. */
+    private static String eventWord(RunTrigger trigger) {
+        return trigger == RunTrigger.RUN_NOW ? "run-now" : "dispatched";
     }
 
     // ---------------------------------------------------------------- reading

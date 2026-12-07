@@ -580,6 +580,8 @@ export interface components {
             /** Format: double */
             actualCostPercent?: number;
             costWindowId?: string;
+            /** @enum {string} */
+            trigger?: "DISPATCHED" | "RUN_NOW";
         };
         WindowUsage: {
             windowId?: string;
