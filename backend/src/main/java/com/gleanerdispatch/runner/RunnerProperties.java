@@ -11,7 +11,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * application.yaml, which also explains each one; docs/runner.md has the reasoning.
  *
  * @param maxConcurrentRuns how many jobs may run at the same time; more wait as {@code queued}
- * @param killGrace         after asking a process to stop, wait this long before killing it outright
+ * @param killGrace         how long a stop waits for the killed processes to be gone
  * @param gitCommand        how git is started: {@code git} to search the PATH, or a full path. A list adds fixed
  *                          first arguments, see {@link Programs}
  * @param ghCommand         how GitHub's CLI is started; used only to open draft pull requests

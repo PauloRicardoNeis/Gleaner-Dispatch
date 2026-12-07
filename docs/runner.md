@@ -164,7 +164,7 @@ Asset tasks are not supported yet.
 | Headless mode with an allowlist | Claude Code: `--permission-mode acceptEdits` plus `--allowedTools`. In headless mode nobody can approve anything, so whatever is not on the list is refused, and the run's message counts the refusals. Codex: `--sandbox workspace-write` plus `-c approval_policy=never`, so nothing is asked and what the sandbox does not allow is meant to fail. The sandbox mode is fixed in the code, not a setting. The runner asks for the sandbox; Codex enforces it, and that was not verified. | `ClaudeCodeExecutor.command`, `CodexExecutor.command` |
 | No "skip permissions" | Refused at startup, even if someone puts them in the settings. Claude Code: `--dangerously-skip-permissions` and the `bypassPermissions` mode. Codex: every argument that sets, widens or switches off the sandbox or the approvals, or moves the agent to another folder; the list is under "Settings". | `CliAgentExecutor.refuseForbidden`, `ClaudeCodeExecutor.forbiddenArgument`, `CodexArguments` |
 | No API keys or .env files | The agent's process gets only the environment variables on the shared `env-passthrough` list (PATH, HOME and the like) and the few on its own. Nothing is copied into the worktree: it holds only what git tracks, so untracked files such as `.env` are simply not there. | `CliAgentExecutor.runAgent` |
-| Wall-clock timeout | `max_minutes` of the task. When it passes, the agent's whole process tree is stopped (frozen so nothing new can start, asked to end, killed after `kill-grace`) and the run ends as `timed_out`. | `Runner`, `ProcessTree` |
+| Wall-clock timeout | `max_minutes` of the task. When it passes, the agent's whole process tree is stopped (frozen so nothing new can start, then killed while frozen) and the run ends as `timed_out`. | `Runner`, `ProcessTree` |
 | Stop at 1.5x the cost estimate | Usage is read every 2 minutes while a run is active; a run during which the plan's longest window rose by more than 1.5 times its estimate is cancelled. See "The 1.5x stop". | `RunService.stopOverruns` |
 | One run per plan | `RunService.start` refuses a second run on a plan with an active one (HTTP 409 for run-now). | `RunService` |
 | Output is a branch or draft PR; nothing merges | Pull requests are always opened with `--draft`. There is no code that merges. | `openDraftPullRequest` |
@@ -252,7 +252,7 @@ The ones you are most likely to change:
 | `codex.env-passthrough` | `CODEX_HOME` | The same for Codex. `OPENAI_API_KEY` and `CODEX_API_KEY` are deliberately not on it, so a run cannot be billed to the API by accident. |
 | `env-passthrough` | PATH, HOME, ... | The environment variables every agent gets: what the operating system and any program need. An agent gets these, the few on its own list, and nothing else. |
 | `max-concurrent-runs` | `2` | Worker threads. More jobs wait as `queued`. |
-| `kill-grace` | `PT5S` | How long a process gets to stop by itself before it is killed. |
+| `kill-grace` | `PT5S` | How long a stop waits for the killed processes to be gone. (Agents are killed, not asked to stop: see `ProcessTree`.) |
 | `gh-command`, `git-command`, `tool-timeout` | `gh`, `git`, `PT5M` | The helper programs, and the limit for one git or gh command. |
 
 The executor's `model` in `config/routes.yaml` becomes `--model`, for both agents.
@@ -372,7 +372,7 @@ command lines above once each through this app with Claude Code 2.1.332 on Linux
 | `--model` | In the docs; worked with the alias `haiku`. |
 | The last output line is `{"type":"result","subtype":...,"is_error":...,"result":...,"num_turns":...,"permission_denials":[...]}` | Seen in the real run. The docs describe it only loosely, so the field names may change between versions. |
 | Exit code 0 on success, non-zero on failure | In the docs. The failure path was only tested with the fake program. |
-| On SIGTERM Claude Code stops its own child processes and exits with 143 | In the docs. Timeout and cancel were only tested with the fake program. |
+| Claude Code needs no chance to clean up when a run is stopped | Not relied on any more: a stopped run's whole process tree is frozen and killed (SIGKILL), because a process woken up to stop can still start children that escape. Timeout and cancel were only tested with the fake program. |
 | The sign-in is found with only the `env-passthrough` variables | Worked in the Linux sandbox. **Not checked on macOS** (sign-in in the Keychain) **or Windows.** If a run fails with a sign-in error, compare `env` with the list. |
 | `gh pr create --draft --base --head --title --body` | Flags checked against `gh pr create --help`. No real pull request was opened; reading the URL from gh's output was only tested with a fake `gh`. |
 | `--permission-prompts none` | In the docs, needs Claude Code 2.1.259 or later, so it is not passed by default. It tells the agent not to retry refused calls; add it under `extra-args` if you like. |
