@@ -12,24 +12,38 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *
  * @param maxConcurrentRuns how many jobs may run at the same time; more wait as {@code queued}
  * @param killGrace         after asking a process to stop, wait this long before killing it outright
- * @param gitBinary         {@code git} to search the PATH, or a full path
- * @param ghBinary          GitHub's CLI, used only to open draft pull requests
+ * @param gitCommand        how git is started: {@code git} to search the PATH, or a full path. A list adds fixed
+ *                          first arguments, see {@link Programs}
+ * @param ghCommand         how GitHub's CLI is started; used only to open draft pull requests
  * @param toolTimeout       limit for one git or gh command (a fetch, a push)
  */
 @ConfigurationProperties("gleaner.runner")
 public record RunnerProperties(
         @DefaultValue("2") int maxConcurrentRuns,
         @DefaultValue("PT5S") Duration killGrace,
-        @DefaultValue("git") String gitBinary,
-        @DefaultValue("gh") String ghBinary,
+        @DefaultValue("git") List<String> gitCommand,
+        @DefaultValue("gh") List<String> ghCommand,
         @DefaultValue("PT5M") Duration toolTimeout,
         @DefaultValue ClaudeCode claudeCode) {
+
+    public RunnerProperties {
+        gitCommand = command("git-command", gitCommand);
+        ghCommand = command("gh-command", ghCommand);
+    }
+
+    private static List<String> command(String setting, List<String> command) {
+        if (command == null || command.isEmpty() || command.get(0).isBlank()) {
+            throw new IllegalStateException("gleaner.runner." + setting + " must name a program.");
+        }
+        return List.copyOf(command);
+    }
 
     /**
      * How Claude Code is started. One command line is built from these, see
      * {@link com.gleanerdispatch.runner.executors.ClaudeCodeExecutor#command}.
      *
-     * @param binary             {@code claude} to search the PATH, or a full path
+     * @param command            how Claude Code is started: {@code claude} to search the PATH, or a full path. A
+     *                           list adds fixed first arguments, such as {@code [node, C:/path/to/cli.js]}
      * @param outputFormat       {@code stream-json} (every step, one JSON object per line) or {@code json} (only the result)
      * @param maxTurns           the agent stops after this many turns; 0 passes no limit
      * @param permissionMode     code tasks: {@code --permission-mode}; {@code acceptEdits} lets it edit files in its worktree
@@ -41,7 +55,7 @@ public record RunnerProperties(
      * @param envPassthrough     the only environment variables the agent's process receives
      */
     public record ClaudeCode(
-            @DefaultValue("claude") String binary,
+            @DefaultValue("claude") List<String> command,
             @DefaultValue("stream-json") String outputFormat,
             @DefaultValue("40") int maxTurns,
             @DefaultValue("acceptEdits") String permissionMode,
@@ -54,9 +68,11 @@ public record RunnerProperties(
             @DefaultValue({ "PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TERM",
                     "TMPDIR", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME",
                     "XDG_CACHE_HOME", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "NODE_EXTRA_CA_CERTS", "USERPROFILE",
-                    "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "PATHEXT", "TEMP", "TMP" }) List<String> envPassthrough) {
+                    "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "SYSTEMROOT",
+                    "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP", "CLAUDE_CODE_GIT_BASH_PATH" }) List<String> envPassthrough) {
 
         public ClaudeCode {
+            command = RunnerProperties.command("claude-code.command", command);
             allowedTools = copy(allowedTools);
             chatTools = copy(chatTools);
             chatAllowedTools = copy(chatAllowedTools);

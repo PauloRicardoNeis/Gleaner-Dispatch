@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -23,11 +22,15 @@ import java.util.concurrent.TimeoutException;
  * and macOS the tree is frozen first (SIGSTOP, which a process cannot ignore and under which
  * it cannot start anything), then listed again until no new process turns up, and only then
  * told to stop.
+ *
+ * <p>Windows cannot freeze a process, but it remembers who started a process even after the
+ * starter is gone. So there the tree is killed as listed, and then swept: anything started by
+ * a process on the list is killed too, until a look turns up nothing new.
  */
 public final class ProcessTree {
 
-    private static final boolean WINDOWS = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
-    /** A tree that still grows after this many looks is growing faster than we can freeze it; go on with what we have. */
+    private static final boolean WINDOWS = HostOs.current().isWindows();
+    /** A tree that still grows after this many looks is growing faster than we can catch it; go on with what we have. */
     private static final int MAX_ROUNDS = 20;
 
     private ProcessTree() {
@@ -35,7 +38,8 @@ public final class ProcessTree {
 
     /**
      * Asks the process and all its descendants to stop (SIGTERM on Linux and macOS, so they can
-     * clean up), waits up to {@code grace}, then kills whatever is still alive.
+     * clean up; on Windows that is already a kill), waits up to {@code grace}, then kills whatever
+     * is still alive.
      */
     public static void kill(Process process, Duration grace) {
         Set<ProcessHandle> all = freeze(process.toHandle());
@@ -51,6 +55,21 @@ public final class ProcessTree {
             Thread.currentThread().interrupt();
         }
         all.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
+        if (WINDOWS) {
+            sweep(all);
+        }
+    }
+
+    /** Kills what the listed processes started after they were listed, and what those started, until nothing new turns up. */
+    private static void sweep(Set<ProcessHandle> seen) {
+        for (int round = 0; round < MAX_ROUNDS; round++) {
+            List<ProcessHandle> fresh = List.copyOf(seen).stream().flatMap(ProcessHandle::descendants)
+                    .filter(seen::add).toList();
+            if (fresh.isEmpty()) {
+                break;
+            }
+            fresh.forEach(ProcessHandle::destroyForcibly);
+        }
     }
 
     /** Freezes the process and its descendants where the system allows it, and returns all of them. */

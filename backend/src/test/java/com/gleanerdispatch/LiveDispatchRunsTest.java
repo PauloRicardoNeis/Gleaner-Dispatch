@@ -21,8 +21,6 @@ import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.DisabledOnOs;
-import org.junit.jupiter.api.condition.OS;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -74,7 +72,6 @@ import com.gleanerdispatch.usage.UsageService;
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
-@DisabledOnOs(OS.WINDOWS)
 class LiveDispatchRunsTest {
 
     private static final Duration PATIENCE = Duration.ofSeconds(90);
@@ -87,8 +84,8 @@ class LiveDispatchRunsTest {
     static void useOwnFoldersAndTheFakeClaude(DynamicPropertyRegistry registry) {
         registry.add("gleaner.config-dir", CONFIG_DIR::toString);
         registry.add("gleaner.data-dir", DATA_DIR::toString);
-        registry.add("gleaner.runner.claude-code.binary", () -> RunnerFixtures.installScript(WORK_DIR, "claude").toString());
-        registry.add("gleaner.runner.gh-binary", () -> WORK_DIR.resolve("no-such-gh").toString());
+        RunnerFixtures.register(registry, "gleaner.runner.claude-code.command", RunnerFixtures.fakeClaude());
+        RunnerFixtures.register(registry, "gleaner.runner.gh-command", RunnerFixtures.missingProgram(WORK_DIR, "no-such-gh"));
         registry.add("gleaner.runner.kill-grace", () -> "PT2S");
     }
 
@@ -437,8 +434,10 @@ class LiveDispatchRunsTest {
         assertThat(backlog.get("find-work").prompt()).isEqualTo("Look for gaps. FAKE_SPAWN");
         assertThat(Files.readString(DATA_DIR.resolve("outbox/find-work-run-" + run.id() + ".md"))).contains("```yaml");
 
-        List<Task> filed = backlog.tasks(null, null).stream().filter(task -> "find-work".equals(task.parentTaskId())).toList();
-        assertThat(filed).extracting(Task::id).containsExactlyInAnyOrder("write-tests-for-billing", "explain-the-flaky-login-test");
+        // The follow-up tasks are filed right after the run is recorded as succeeded, so they may be a moment behind it.
+        await().atMost(PATIENCE).untilAsserted(() -> assertThat(backlog.tasks(null, null).stream()
+                .filter(task -> "find-work".equals(task.parentTaskId())).map(Task::id))
+                .containsExactlyInAnyOrder("write-tests-for-billing", "explain-the-flaky-login-test"));
         Task billing = backlog.get("write-tests-for-billing");
         assertThat(billing.title()).isEqualTo("Write tests for billing");
         assertThat(billing.status()).isEqualTo(TaskStatus.NEEDS_REVIEW);

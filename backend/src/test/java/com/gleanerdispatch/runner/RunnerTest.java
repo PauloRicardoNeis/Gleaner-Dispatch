@@ -15,8 +15,6 @@ import java.util.concurrent.CountDownLatch;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.DisabledOnOs;
-import org.junit.jupiter.api.condition.OS;
 
 import com.gleanerdispatch.backlog.Delivery;
 import com.gleanerdispatch.backlog.ExecutorType;
@@ -29,7 +27,6 @@ import com.gleanerdispatch.runner.executors.ClaudeCodeExecutor;
  * failing cleanly. The process tests use the real Claude Code executor with the fake
  * {@code claude}, whose FAKE_SLEEP mode starts a child process and hangs forever.
  */
-@DisabledOnOs(OS.WINDOWS)
 class RunnerTest {
 
     /** Generous, for slow machines; every wait below polls and returns as soon as it can. */
@@ -193,13 +190,14 @@ class RunnerTest {
     }
 
     private Runner runnerWithFakeClaude() {
-        RunnerProperties properties = RunnerFixtures.properties(RunnerFixtures.installScript(dir, "claude"), "gh", List.of());
+        RunnerProperties properties = RunnerFixtures.properties(RunnerFixtures.fakeClaude(), List.of("gh"), List.of());
         return new Runner(List.of(new ClaudeCodeExecutor(properties)), properties, dir.resolve("data").toString());
     }
 
     private static RunnerProperties properties(int workers) {
-        RunnerProperties defaults = RunnerFixtures.properties(Path.of("claude"), "gh", List.of());
-        return new RunnerProperties(workers, defaults.killGrace(), "git", "gh", defaults.toolTimeout(), defaults.claudeCode());
+        RunnerProperties defaults = RunnerFixtures.properties(List.of("claude"), List.of("gh"), List.of());
+        return new RunnerProperties(workers, defaults.killGrace(), defaults.gitCommand(), defaults.ghCommand(),
+                defaults.toolTimeout(), defaults.claudeCode());
     }
 
     private RunJob codeJob(long runId, String prompt, Duration timeout) {

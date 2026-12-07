@@ -9,10 +9,10 @@ import java.time.Duration;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.DisabledOnOs;
-import org.junit.jupiter.api.condition.OS;
 
-@DisabledOnOs(OS.WINDOWS)
+import com.gleanerdispatch.runner.fake.JavaProgram;
+import com.gleanerdispatch.runner.fake.Spawner;
+
 class ProcessTreeTest {
 
     private static final Duration PATIENCE = Duration.ofSeconds(90);
@@ -25,8 +25,7 @@ class ProcessTreeTest {
     void killsAProcessThatIsStillStartingChildren() throws Exception {
         Path dir = RunnerFixtures.tempDir("process-tree-");
         Path pids = dir.resolve("pids");
-        Process process = new ProcessBuilder("sh", "-c",
-                "i=0; while [ $i -lt 300 ]; do sleep 100000 & echo $! >> pids; i=$((i+1)); done; wait")
+        Process process = new ProcessBuilder(JavaProgram.command(Spawner.class, pids.toString()))
                 .directory(dir.toFile())
                 .redirectErrorStream(true)
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD)
