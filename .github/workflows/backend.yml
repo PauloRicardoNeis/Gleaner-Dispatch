@@ -23,3 +23,10 @@ jobs:
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew build
+      # When a test fails, keep Gradle's report: the log above only names the test, the report says why.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-report-${{ matrix.os }}
+          path: backend/build/reports/tests/test
+          retention-days: 7
