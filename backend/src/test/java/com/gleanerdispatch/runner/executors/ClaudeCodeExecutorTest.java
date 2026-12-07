@@ -24,6 +24,7 @@ import com.gleanerdispatch.runner.RunResult;
 import com.gleanerdispatch.runner.RunStatus;
 import com.gleanerdispatch.runner.RunnerFixtures;
 import com.gleanerdispatch.runner.RunnerProperties;
+import com.gleanerdispatch.runner.fake.FileOddities;
 
 import tools.jackson.databind.ObjectMapper;
 
@@ -219,6 +220,148 @@ class ClaudeCodeExecutorTest {
                 + "--tools Read,Glob,Grep,WebSearch,WebFetch --allowedTools WebSearch,WebFetch --max-turns 40\"");
     }
 
+    private RunJob assetJob(String prompt) {
+        return new RunJob(1, "my-task", "Draw the chart", TaskKind.ASSET, prompt, null, null, Delivery.FILE,
+                null, Duration.ofMinutes(5), "claude-code-local", ExecutorType.CLAUDE_CODE, null, paths);
+    }
+
+    @Test
+    void anAssetTaskDeliversTheFilesItMadeToTheOutbox() throws Exception {
+        RunResult result = executor().execute(assetJob("Make a chart. FAKE_ASSET"), CONTEXT);
+
+        assertThat(result.status()).as(result.message()).isEqualTo(RunStatus.SUCCEEDED);
+        Path folder = paths.outboxFile().resolveSibling("my-task-run-1");
+        assertThat(result.resultLink()).isEqualTo(folder.toString());
+        assertThat(result.message()).contains("3 file(s) in " + folder);
+        assertThat(folder.resolve("report.md")).content().contains("Make a chart.");
+        assertThat(folder.resolve("images").resolve("chart.svg")).exists();
+        assertThat(folder.resolve("notas de ação.txt")).hasContent("ação\n");
+        // The final message is kept next to the folder; the scratch folder is gone.
+        assertThat(paths.outboxFile()).hasContent("The fake answer.\n");
+        assertThat(paths.scratch()).doesNotExist();
+        // It may write, but only in its own folder: file edits are allowed for ./** and nothing else.
+        assertThat(Files.readString(paths.transcript())).contains("--permission-mode dontAsk "
+                + "--tools Read,Write,Edit,Glob,Grep,WebSearch,WebFetch --allowedTools Edit(./**),WebSearch,WebFetch");
+    }
+
+    @Test
+    void aLinkAnAssetRunLeavesIsNeverFollowedOrDelivered() throws Exception {
+        RunResult result = executor().execute(assetJob("FAKE_LINK"), CONTEXT);
+
+        // The fake agent linked a folder outside its own into it: a junction on Windows, a symbolic link elsewhere.
+        Path secret = paths.scratch().resolveSibling("outside-secrets").resolve("secret.txt");
+        assertThat(result.status()).as(result.message()).isEqualTo(RunStatus.SUCCEEDED);
+        Path folder = paths.outboxFile().resolveSibling("my-task-run-1");
+        assertThat(result.message()).contains("3 file(s)").contains("Left out").contains("linked-folder");
+        assertThat(folder.resolve("linked-folder")).doesNotExist();
+        assertThat(folder.resolve("secret-link.txt")).doesNotExist();
+        // Exactly the agent's own three files arrived: nothing from behind the link, and nothing that is a link.
+        try (var files = Files.walk(folder)) {
+            List<Path> delivered = files.filter(p -> !Files.isDirectory(p)).toList();
+            assertThat(delivered).extracting(p -> folder.relativize(p).toString().replace('\\', '/'))
+                    .containsExactlyInAnyOrder("report.md", "images/chart.svg", "notas de ação.txt");
+            for (Path file : delivered) {
+                assertThat(Files.isSymbolicLink(file)).as(file.toString()).isFalse();
+                assertThat(Files.readString(file)).doesNotContain("not for the outbox");
+            }
+        }
+        // Cleaning up removed the link, not what it points at.
+        assertThat(paths.scratch()).doesNotExist();
+        assertThat(secret).hasContent("not for the outbox\n");
+    }
+
+    @Test
+    void whenTheFilesCannotBeDeliveredTheyAreKeptAndTheOutcomeSaysWhere() throws Exception {
+        // The outbox cannot be made: a file is in the way of its folder.
+        Path blocker = dir.resolve("data").resolve("blocked");
+        Files.createDirectories(blocker.getParent());
+        Files.writeString(blocker, "in the way\n");
+        paths = new RunPaths(paths.worktree(), paths.scratch(), paths.transcript(), blocker.resolve("my-task-run-1.md"));
+
+        RunResult result = executor().execute(assetJob("FAKE_ASSET"), CONTEXT);
+
+        assertThat(result.status()).isEqualTo(RunStatus.FAILED);
+        assertThat(result.message()).contains("could not be delivered").contains("kept in " + paths.scratch());
+        assertThat(result.exitCode()).isZero();
+        // Everything the agent made is still there.
+        assertThat(paths.scratch().resolve("report.md")).exists();
+        assertThat(paths.scratch().resolve("images").resolve("chart.svg")).exists();
+        assertThat(paths.scratch().resolve("notas de ação.txt")).hasContent("ação\n");
+        assertThat(blocker).hasContent("in the way\n");
+        assertThat(Files.readString(paths.transcript())).contains("\"event\":\"scratch_kept\"");
+    }
+
+    @Test
+    void aFileNameThisSystemCannotHandleNeverCostsTheWork() throws Exception {
+        Path folder = paths.outboxFile().resolveSibling("my-task-run-1");
+        try {
+            // A name ending with a space: ordinary on Linux and macOS, and one Java cannot make a path of on Windows.
+            RunResult result = executor().execute(assetJob("FAKE_ODDNAME"), CONTEXT);
+
+            if (result.status() == RunStatus.SUCCEEDED) {
+                // Where the name is fine, the file is delivered like any other.
+                assertThat(result.message()).contains("4 file(s)");
+                assertThat(folder.resolve(FileOddities.TRAILING_SPACE_NAME)).hasContent("odd\n");
+                assertThat(paths.scratch()).doesNotExist();
+            } else {
+                // Where it is not, the run fails with a message that names the file, and nothing is thrown away.
+                assertThat(result.status()).isEqualTo(RunStatus.FAILED);
+                assertThat(result.message()).contains("could not be delivered")
+                        .contains("'" + FileOddities.TRAILING_SPACE_NAME + "'").contains("kept in " + paths.scratch());
+                assertThat(folder).doesNotExist();
+                assertThat(paths.scratch().resolve("report.md")).exists();
+                assertThat(paths.scratch().resolve("images").resolve("chart.svg")).exists();
+            }
+        } finally {
+            // Java cannot delete such a file on Windows, and it would break the build's clean-up.
+            FileOddities.removeTrailingSpaceFile(paths.scratch());
+            FileOddities.removeTrailingSpaceFile(folder);
+        }
+    }
+
+    @Test
+    void whatTheAgentLeftRunningIsStoppedBeforeItsFilesAreCollected() throws Exception {
+        RunResult result = executor().execute(assetJob("FAKE_LINGER"), CONTEXT);
+
+        long child = RunnerFixtures.readPid(paths.scratch().resolveSibling("lingering-child.pid"));
+        assertThat(RunnerFixtures.isRunning(child)).as("the child process the agent left behind").isFalse();
+        assertThat(result.status()).as(result.message()).isEqualTo(RunStatus.SUCCEEDED);
+        assertThat(result.message()).contains("3 file(s)");
+        assertThat(Files.readString(paths.transcript())).contains("\"event\":\"leftover_processes_stopped\"");
+        // On Windows a folder cannot be removed while a process still works in it.
+        assertThat(paths.scratch()).doesNotExist();
+    }
+
+    @Test
+    void anAssetRunThatMakesNoFilesFailsAndOneThatFailsKeepsItsFiles() throws Exception {
+        RunResult nothing = executor().execute(assetJob("FAKE_NOCHANGE"), CONTEXT);
+        assertThat(nothing.status()).isEqualTo(RunStatus.FAILED);
+        assertThat(nothing.message()).contains("made no files");
+        assertThat(paths.scratch()).doesNotExist();
+        assertThat(paths.outboxFile().resolveSibling("my-task-run-1")).doesNotExist();
+
+        RunResult failed = executor().execute(assetJob("FAKE_FAIL"), CONTEXT);
+        assertThat(failed.status()).isEqualTo(RunStatus.FAILED);
+        assertThat(paths.outboxFile().resolveSibling("my-task-run-1")).doesNotExist();
+        // The fake fails before it writes anything, so there is nothing to keep and nothing is said about keeping.
+        assertThat(failed.message()).doesNotContain("kept in");
+        assertThat(paths.scratch()).doesNotExist();
+    }
+
+    @Test
+    void anAssetRunNeverOverwritesAnEarlierDelivery() throws Exception {
+        Path folder = paths.outboxFile().resolveSibling("my-task-run-1");
+        Files.createDirectories(folder);
+        Files.writeString(folder.resolve("keep.txt"), "earlier\n");
+
+        RunResult result = executor().execute(assetJob("FAKE_ASSET"), CONTEXT);
+
+        assertThat(result.status()).isEqualTo(RunStatus.FAILED);
+        assertThat(result.message()).contains("already exists").contains(paths.scratch().toString());
+        assertThat(folder.resolve("keep.txt")).hasContent("earlier\n");
+        assertThat(paths.scratch().resolve("report.md")).exists();
+    }
+
     @Test
     void whatIsNotSupportedYetFailsCleanly() throws Exception {
         RunResult cloud = executor().execute(codeJob(Delivery.CLOUD_AGENT, PROMPT), CONTEXT);
@@ -266,7 +409,7 @@ class ClaudeCodeExecutorTest {
     @Test
     void theCommandLineIsBuiltFromTheSettings() {
         // The command from the settings comes first, whole; the flags follow it.
-        List<String> code = executor().command(null, false);
+        List<String> code = executor().command(null, AgentMode.CODE);
         assertThat(code.subList(0, claude.size())).isEqualTo(claude);
         assertThat(code.subList(claude.size(), code.size())).containsExactly("-p",
                 "--output-format", "stream-json", "--verbose",
@@ -274,7 +417,7 @@ class ClaudeCodeExecutorTest {
                 "--allowedTools", "Read,Edit,Write,Glob,Grep,Bash(git status *),Bash(git diff *),Bash(git log *),"
                         + "Bash(git add *),Bash(git commit *)",
                 "--max-turns", "40");
-        List<String> chat = executor(List.of("gh"), List.of("--permission-prompts", "none")).command("sonnet", true);
+        List<String> chat = executor(List.of("gh"), List.of("--permission-prompts", "none")).command("sonnet", AgentMode.CHAT);
         assertThat(chat.subList(claude.size(), chat.size())).containsExactly(
                 "-p",
                 "--output-format", "stream-json", "--verbose",
@@ -294,11 +437,16 @@ class ClaudeCodeExecutorTest {
         return new ClaudeCodeExecutor(RunnerFixtures.properties(claude, gh, extraArgs), environment());
     }
 
-    /** Stands in for the daemon's environment: two variables the agent needs and two it must never see. */
+    /**
+     * Stands in for the daemon's environment: variables the agent needs (a UTF-8 locale among
+     * them, as a desktop session has, so the fake agent can name files with accents) and two it
+     * must never see.
+     */
     private static Map<String, String> environment() {
         return Map.of(
                 "PATH", System.getenv("PATH"),
                 "HOME", System.getProperty("user.home"),
+                "LANG", "C.UTF-8",
                 "GLEANER_TEST_SECRET", "do-not-leak",
                 "ANTHROPIC_API_KEY", "do-not-leak");
     }

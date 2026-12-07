@@ -226,13 +226,13 @@ class CodexExecutorTest {
     void theCommandLineIsBuiltFromTheSettings() {
         Path answer = dir.resolve("answer.md");
         // The command from the settings comes first, whole; the flags follow it.
-        List<String> code = executor().command(null, false, answer);
+        List<String> code = executor().command(null, AgentMode.CODE, answer);
         assertThat(code.subList(0, codex.size())).isEqualTo(codex);
         assertThat(code.subList(codex.size(), code.size())).containsExactly("exec", "--json", "--color", "never",
                 "--sandbox", "workspace-write",
                 "-c", "approval_policy=never",
                 "--output-last-message", answer.toString());
-        List<String> chat = executor(List.of("--ephemeral")).command("gpt-test", true, answer);
+        List<String> chat = executor(List.of("--ephemeral")).command("gpt-test", AgentMode.CHAT, answer);
         assertThat(chat.subList(codex.size(), chat.size())).containsExactly("exec", "--json", "--color", "never",
                 "--sandbox", "read-only",
                 "-c", "approval_policy=never",
@@ -240,6 +240,30 @@ class CodexExecutorTest {
                 "--model", "gpt-test",
                 "--output-last-message", answer.toString(),
                 "--ephemeral");
+        // An asset task may write, in its own empty folder only (the folder it is started in): the extra
+        // writable folders and the temporary folders that workspace-write would add are taken away.
+        List<String> asset = executor().command(null, AgentMode.ASSET, answer);
+        assertThat(asset.subList(codex.size(), asset.size())).containsExactly("exec", "--json", "--color", "never",
+                "--sandbox", "workspace-write",
+                "-c", "approval_policy=never",
+                "-c", "sandbox_workspace_write.writable_roots=[]",
+                "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true",
+                "-c", "sandbox_workspace_write.exclude_slash_tmp=true",
+                "--skip-git-repo-check",
+                "--output-last-message", answer.toString());
+        // A code or chat task is not started with them.
+        assertThat(code).doesNotContain("sandbox_workspace_write.writable_roots=[]");
+        assertThat(chat).doesNotContain("sandbox_workspace_write.writable_roots=[]");
+    }
+
+    @Test
+    void theSettingsCannotGiveAnAssetTaskItsWritableFoldersBack() {
+        for (String override : List.of("sandbox_workspace_write.writable_roots=[\"/\"]",
+                "sandbox_workspace_write.exclude_slash_tmp=false", "sandbox_workspace_write.exclude_tmpdir_env_var=false")) {
+            assertThatThrownBy(() -> executor(List.of("-c", override))).as(override)
+                    .isInstanceOf(IllegalStateException.class);
+        }
+        assertThatThrownBy(() -> executor(List.of("--add-dir", "/somewhere"))).isInstanceOf(IllegalStateException.class);
     }
 
     private CodexExecutor executor() {

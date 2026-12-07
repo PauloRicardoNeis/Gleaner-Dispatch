@@ -163,7 +163,7 @@
   top: 0;
   width: 16%;
   height: 100%;
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0));
+  background: linear-gradient(90deg, rgba(var(--g-ov-rgb), 0), rgba(var(--g-ov-rgb), 0.18), rgba(var(--g-ov-rgb), 0));
   animation: g-sweep 5s ease-in-out infinite;
 }
 

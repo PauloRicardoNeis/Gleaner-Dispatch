@@ -58,6 +58,22 @@ Serves made-up plans, tasks and runs (the scenario of the design boards, `mock/d
 from `mock/demoApi.ts` inside the Vite dev server, so the dashboard can be seen without the Java
 backend or any real quota. Buttons work against that in-memory data. Never part of the built app.
 
+## Component catalogue and visual tests
+
+```bash
+npm run storybook          # the catalogue at http://localhost:6006
+npm run build-storybook    # a static copy in storybook-static/
+```
+
+Storybook shows every page (frame included) and the small shared parts, on the same demo data,
+answered inside the browser (`.storybook/demoFetch.ts`), so no backend is needed. The toolbar's
+**Scheme** switches between dark (the app) and a light draft that the app does not use (see the
+comment in `src/theme/tokens.css`). Stories live in `src/stories/`.
+
+Every story is also a visual test: photographed at desktop and phone size, dark and light, and
+compared with the pictures in `visual/screenshots/`. How to run them and how to update the
+pictures: [visual/README.md](visual/README.md).
+
 ## Single-jar mode: the backend serves the dashboard
 
 ```bash
@@ -85,10 +101,13 @@ do not want that.
 | `npm run dev` | Dev server with live reload on port 5173 |
 | `npm run typecheck` | Compiles the TypeScript without producing files (like `javac` with no output) |
 | `npm run lint` | ESLint, the standard Vite React + TypeScript rules |
-| `npm test` | Unit tests (Vitest): the pure helpers in `src/lib` in Node, and component tests (`*.test.tsx`) in jsdom against the demo data |
+| `npm test` | Unit tests (Vitest): the pure helpers in `src/lib` and the theme's contrast in `src/theme` in Node, and component tests (`*.test.tsx`) in jsdom against the demo data |
 | `npm run build` | Type-checks, then writes the static site to `dist/` |
 | `npm run preview` | Serves `dist/` on port 4173, with the same `/api` forwarding |
 | `npm run generate:api` | Regenerates the API types from the backend (see below) |
+| `npm run storybook` | The component catalogue on port 6006 (see "Component catalogue and visual tests") |
+| `npm run build-storybook` | The catalogue as static files in `storybook-static/`, which the visual tests use |
+| `npm run test:visual` | The visual tests (Playwright, `playwright.visual.config.ts`); Linux container only, see `visual/README.md` |
 | `npm run a11y` | Accessibility checks of every page with axe-core (see [a11y/README.md](a11y/README.md)) |
 
 ## The typed API client

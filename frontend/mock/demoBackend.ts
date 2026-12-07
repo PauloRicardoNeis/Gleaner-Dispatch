@@ -1,13 +1,15 @@
 // The demo backend itself: made-up plans, tasks and runs (the scenario of the design boards) and
 // the answers to the API calls the dashboard makes. POSTs change the in-memory data, so buttons
 // work. Served by the Vite dev server in demo mode (demoApi.ts) and used as the backend of the
-// component tests. Never part of the built app.
+// component tests and of the component catalogue (Storybook, in the browser), so it must not use
+// anything from Node. Never part of the built app. Everything is deterministic for a given start
+// time: the visual tests fix the clock.
 
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
-type Json = Record<string, unknown>;
+export type Json = Record<string, unknown>;
 
 function iso(ms: number): string {
   return new Date(ms).toISOString();
@@ -15,13 +17,14 @@ function iso(ms: number): string {
 
 /** All demo data, built relative to the moment the dev server started. */
 function buildState(start: number) {
+  let nextForecastId = 1;
   const tick = start - 3 * MIN;
   const chatReset = start + 3 * DAY + 7 * HOUR;
   const claudeReset = start + 2 * DAY + 5 * HOUR;
   const googleReset = start + 18 * HOUR;
 
   const forecast = (windowId: string, used: number, resetsAt: number, extra: Json): Json => ({
-    id: Math.floor(Math.random() * 100000),
+    id: nextForecastId++,
     windowId,
     computedAt: iso(tick),
     resetsAt: iso(resetsAt),

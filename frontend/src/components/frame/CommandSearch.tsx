@@ -29,9 +29,19 @@ export function CommandSearch({ opened, onClose }: { opened: boolean; onClose: (
   return (
     // The parts of Modal one by one, so the dialog itself gets the name (a plain Modal puts an
     // aria-label on its outer wrapper, which has no role, and leaves the dialog unnamed).
-    <Modal.Root opened={opened} onClose={onClose} size={580} yOffset="12vh" radius="md" padding={0}>
+    <Modal.Root
+      opened={opened}
+      onClose={onClose}
+      size={580}
+      yOffset="12vh"
+      radius="md"
+      padding={0}
+      // The class goes to the dialog box through the root: a className on Modal.Content lands on
+      // the full-screen wrapper around it, and the box's background then covers the whole page.
+      classNames={{ content: "cs-modal" }}
+    >
       <Modal.Overlay backgroundOpacity={0.6} blur={2} />
-      <Modal.Content className="cs-modal" aria-label="Command search" aria-labelledby={undefined}>
+      <Modal.Content aria-label="Command search" aria-labelledby={undefined}>
         <Modal.Body p={0}>{opened && <Palette onClose={onClose} />}</Modal.Body>
       </Modal.Content>
     </Modal.Root>

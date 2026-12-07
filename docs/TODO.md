@@ -74,7 +74,7 @@ Legend: `[x]` done, `[~]` built but not yet proven against the real provider or 
 - [~] Codex local executor (`codex exec`, on a flow shared with Claude Code; its command line was checked against `--help` only)
 - [~] Gemini usage collector: Gemini CLI's Code Assist quota call with its Google sign-in (see docs/collectors.md); tested against a fake endpoint only
 - [ ] Cloud agent executors (Claude Code on the web, Codex cloud)
-- [ ] Asset deliverables
+- [x] Asset deliverables: asset tasks run in an empty folder where the agent may write, and the files it leaves go to `outbox/<task>-run-<id>/` (docs/runner.md); proven with a fake agent only
 - [~] Desktop app (`desktop/`, Tauri 2): window and tray around a backend it starts on a bundled
       Java runtime, or attaches to; see docs/desktop.md for what was run where (the tray and the
       Windows and macOS windows were never looked at by a person)
@@ -95,9 +95,10 @@ Legend: `[x]` done, `[~]` built but not yet proven against the real provider or 
 - [x] The dashboard's API types were not regenerated after slice 7 (new optional run fields, `/api/estimates`)
 - [x] Any field of a task can be edited through the API, the command line and the dashboard (`PATCH /api/tasks/{id}`)
 - [x] Dashboard: "why now" of a run comes from the run id on its dispatch decision, and a run says whether it was started by hand
+- [x] Dashboard: Storybook entries and visual regression tests (step 10 of the UI implementation plan; frontend/visual/README.md)
+- [ ] Dashboard: a light theme. A draft exists only in the catalogue (`src/theme/tokens.css`), waiting for a design review
 - [x] Dashboard: automated accessibility checks (axe-core, WCAG 2.2 A/AA) of every page in CI; frontend/a11y/README.md
 - [ ] Dashboard: accessibility checks a machine cannot do (screen reader reading order, keyboard-only use, 200 % zoom) were never done
-- [ ] Dashboard: Storybook entries and visual regression tests (step 10 of the UI implementation plan)
 - [x] Windows: the runner starts and stops programs correctly (program lookup, argument quoting, batch files,
       environment names, killing the process tree), all backend tests run on Windows, and so does the `npm.cmd` build step
 - [x] Windows: `gleaner.cmd` works and finds a Java 21 by itself
@@ -119,6 +120,8 @@ dashboard, the command line and a failing run all behaved.
       Code again and check `gleaner collectors`)
 - [x] `codex app-server` rate limits call works with the installed Codex version (Codex CLI 0.169.1 on Windows:
       both windows read)
+- [ ] An asset task on real Claude Code and Codex: `Edit(./**)` lets Claude Code write in its folder and nowhere else, and Codex's `workspace-write` sandbox does the same
+- [ ] Codex asset tasks: the three `-c sandbox_workspace_write...` overrides (no extra writable folders, no temporary folders) are accepted by a real `codex exec`, win over `~/.codex/config.toml`, and the final answer file is still written (docs/runner.md, "The command line")
 - [ ] Gemini quota call returns readings with the local Gemini CLI Google sign-in (sign in with `gemini`, start Gleaner, check the Plans page and the event log for `gemini/` failures)
 - [ ] Claude Code status line posts reach Gleaner and show `Gleaner · 5h …` (set `statusLine` as in docs/collectors.md, ask Claude one thing, look at the Plans page: samples marked STATUSLINE appear only when the usage endpoint fails)
 - [ ] Claude Code headless flags and allowed-tools list behave as expected on a real repo

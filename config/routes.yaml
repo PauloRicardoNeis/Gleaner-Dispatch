@@ -7,13 +7,13 @@ executors:
     plan: claude-max           # a plan id from plans.yaml: runs here spend this plan's quota
     type: claude_code          # claude_code | codex | codex_cloud | api
     location: local            # which runner holds the sign-in; only "local" for now
-    skills: [code, chat]       # task kinds it can do
+    skills: [code, chat, asset] # task kinds it can do
 
   - id: codex-local
     plan: chatgpt-plus
     type: codex
     location: local
-    skills: [code, chat]
+    skills: [code, chat, asset]
 
 # A route is an ordered list of executors. A task names a route; the first executor with room wins.
 routes:
@@ -23,4 +23,8 @@ routes:
 
   - id: chat-default           # default for kind: chat
     name: Chat tasks
+    executors: [claude-code-local, codex-local]
+
+  - id: asset-default          # default for kind: asset
+    name: Files (asset tasks)
     executors: [claude-code-local, codex-local]
