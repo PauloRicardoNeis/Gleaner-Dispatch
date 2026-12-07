@@ -767,6 +767,12 @@ export interface components {
             windows?: components["schemas"]["WindowStatus"][];
         };
         Status: {
+            app?: string;
+            version?: string;
+            /** Format: int64 */
+            pid?: number;
+            configDir?: string;
+            dataDir?: string;
             /** Format: date-time */
             lastTickAt?: string;
             plans?: components["schemas"]["PlanStatus"][];

@@ -1876,6 +1876,22 @@
       "Status": {
         "type": "object",
         "properties": {
+          "app": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "configDir": {
+            "type": "string"
+          },
+          "dataDir": {
+            "type": "string"
+          },
           "lastTickAt": {
             "type": "string",
             "format": "date-time"
