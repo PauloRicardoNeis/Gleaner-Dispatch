@@ -46,12 +46,13 @@ import com.gleanerdispatch.runner.executors.RunnerTools.StepFailed;
  * its final answer to {@code <data-dir>/outbox/<task-id>-run-<id>.md}.
  *
  * <p>The agent's process gets a short list of environment variables instead of the daemon's
- * whole environment.
+ * whole environment. What the settings put on its command line is checked against the agent's
+ * rule of forbidden arguments, once at startup and again for every run.
  *
  * <p>A subclass supplies only what is particular to its agent: its name, the settings it is
- * started from, and an {@link AgentSession} that holds the command line and reads the agent's
- * output. Keeping a code task inside its worktree and a chat task read-only is the job of that
- * command line.
+ * started from, that rule, and an {@link AgentSession} that holds the command line and reads
+ * the agent's output. Keeping a code task inside its worktree and a chat task read-only is the
+ * job of that command line.
  */
 abstract class CliAgentExecutor implements AgentExecutor {
 
@@ -69,11 +70,31 @@ abstract class CliAgentExecutor implements AgentExecutor {
     /** The agent's name as the owner knows it, for messages: "Claude Code". */
     protected abstract String agentName();
 
-    /** The full name of the setting that says how the agent is started, for the message when it cannot be. */
-    protected abstract String commandSetting();
+    /** The agent's block of settings, for messages: "gleaner.runner.claude-code". */
+    protected abstract String settingsBlock();
 
-    /** The names of the only environment variables the agent's process receives. */
-    protected abstract List<String> envPassthrough();
+    /**
+     * The environment variables this agent needs besides the ones every agent gets
+     * ({@code gleaner.runner.env-passthrough}), such as where it keeps its sign-in.
+     */
+    protected abstract List<String> ownEnvPassthrough();
+
+    /**
+     * The agent's own rule about what the settings must never put on its command line.
+     *
+     * @param arguments arguments that come from the settings
+     * @return the first argument that is not allowed, as it should be quoted to the owner; null when all are fine
+     */
+    protected abstract String forbiddenArgument(List<String> arguments);
+
+    /** Why {@link #forbiddenArgument} refuses what it refuses, as the end of a sentence: "agents never run with ...". */
+    protected abstract String forbiddenBecause();
+
+    /**
+     * The command line of a task without a model, as the settings make it. Only built, never
+     * run: see {@link #checkSettings}.
+     */
+    protected abstract List<String> commandFromSettings(boolean chat);
 
     /**
      * Prepares one start of the agent.
@@ -82,6 +103,29 @@ abstract class CliAgentExecutor implements AgentExecutor {
      * @param chat  true for chat tasks, which must not be able to change anything; false for code tasks
      */
     protected abstract AgentSession openSession(String model, boolean chat) throws IOException;
+
+    /**
+     * Fail at startup, not at 3 AM: builds the command line of a code task and of a chat task
+     * once, so a setting that {@link #refuseForbidden} does not allow stops the app from
+     * starting. A subclass calls this at the end of its constructor.
+     */
+    protected final void checkSettings() {
+        commandFromSettings(false);
+        commandFromSettings(true);
+    }
+
+    /**
+     * Applies the agent's {@link #forbiddenArgument} rule. Every command line a subclass
+     * builds passes the arguments that came from the settings through here.
+     *
+     * @throws IllegalStateException when one of them is not allowed
+     */
+    protected final void refuseForbidden(List<String> arguments) {
+        String forbidden = forbiddenArgument(arguments);
+        if (forbidden != null) {
+            throw new IllegalStateException("%s must not use '%s': %s.".formatted(settingsBlock(), forbidden, forbiddenBecause()));
+        }
+    }
 
     @Override
     public RunResult execute(RunJob job, RunContext context) throws Exception {
@@ -294,7 +338,12 @@ abstract class CliAgentExecutor implements AgentExecutor {
         Path outboxFile = job.paths().outboxFile();
         Files.createDirectories(scratch);
         try {
-            AgentOutcome agent = runAgent(job, context, transcript, scratch, true);
+            AgentOutcome agent;
+            try {
+                agent = runAgent(job, context, transcript, scratch, true);
+            } catch (AgentNotStarted e) {
+                return RunResult.failed(e.getMessage());
+            }
             if (!agent.ok()) {
                 return RunResult.failed(agent.failure(), null, agent.exitCode());
             }
@@ -319,15 +368,23 @@ abstract class CliAgentExecutor implements AgentExecutor {
      * one argument handed straight to the operating system; no shell is involved, so nothing in
      * the settings or the task can be read as shell syntax ({@link Programs} keeps that true on
      * Windows).
+     *
+     * @throws AgentNotStarted when anything goes wrong before the agent's process runs
      */
     private AgentOutcome runAgent(RunJob job, RunContext context, Transcript transcript, Path folder, boolean chat)
-            throws IOException, InterruptedException {
-        try (AgentSession session = openSession(job.model(), chat)) {
+            throws AgentNotStarted, InterruptedException {
+        AgentSession opened;
+        try {
+            opened = openSession(job.model(), chat);
+        } catch (IOException | IllegalStateException e) {
+            throw new AgentNotStarted("Could not prepare the %s run: %s".formatted(agentName(), e.getMessage()));
+        }
+        try (AgentSession session = opened) {
             List<String> command = session.command();
             ProcessBuilder builder = new ProcessBuilder().directory(folder.toFile());
             Map<String, String> environment = builder.environment();
             environment.clear();
-            for (String name : envPassthrough()) {
+            for (String name : Stream.concat(properties.envPassthrough().stream(), ownEnvPassthrough().stream()).toList()) {
                 String value = daemonEnvironment.get(name);
                 if (value != null) {
                     environment.put(name, value);
@@ -341,8 +398,8 @@ abstract class CliAgentExecutor implements AgentExecutor {
                 builder.command(Programs.launchable(command, daemonEnvironment.get("PATH")));
                 exit = AgentProcess.run(builder, job.prompt(), context, transcript, session::onOutput, properties.killGrace());
             } catch (IOException e) {
-                throw new AgentNotStarted("Could not start '%s' (%s). Is %s installed? Set %s to its full path."
-                        .formatted(command.get(0), e.getMessage(), agentName(), commandSetting()));
+                throw new AgentNotStarted("Could not start '%s' (%s). Is %s installed? Set %s.command to its full path."
+                        .formatted(command.get(0), e.getMessage(), agentName(), settingsBlock()));
             }
             transcript.event("agent_exit", details("exit", exit.code()));
             context.checkNotStopped();
@@ -350,7 +407,7 @@ abstract class CliAgentExecutor implements AgentExecutor {
         }
     }
 
-    /** The agent's program could not be started at all, for example because it is not installed. */
+    /** The agent's process never ran, for example because the program is not installed. There is nothing to inspect. */
     private static final class AgentNotStarted extends IOException {
 
         AgentNotStarted(String message) {

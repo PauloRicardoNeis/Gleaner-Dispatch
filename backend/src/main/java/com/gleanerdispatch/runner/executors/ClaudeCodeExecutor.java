@@ -50,9 +50,7 @@ public class ClaudeCodeExecutor extends CliAgentExecutor {
             throw new IllegalStateException("gleaner.runner.claude-code.output-format must be one of "
                     + OUTPUT_FORMATS + ", got '" + claude.outputFormat() + "'");
         }
-        // Fail at startup, not at 3 AM: build both command lines once so a forbidden flag is caught now.
-        command(null, false);
-        command(null, true);
+        checkSettings();
     }
 
     @Override
@@ -66,13 +64,31 @@ public class ClaudeCodeExecutor extends CliAgentExecutor {
     }
 
     @Override
-    protected String commandSetting() {
-        return "gleaner.runner.claude-code.command";
+    protected String settingsBlock() {
+        return "gleaner.runner.claude-code";
     }
 
     @Override
-    protected List<String> envPassthrough() {
+    protected List<String> ownEnvPassthrough() {
         return claude.envPassthrough();
+    }
+
+    @Override
+    protected List<String> commandFromSettings(boolean chat) {
+        return command(null, chat);
+    }
+
+    /** Anywhere on the command line, also inside a value such as {@code --permission-mode=bypassPermissions}. */
+    @Override
+    protected String forbiddenArgument(List<String> arguments) {
+        return arguments.stream()
+                .filter(argument -> FORBIDDEN.stream().anyMatch(argument.toLowerCase(Locale.ROOT)::contains))
+                .findFirst().orElse(null);
+    }
+
+    @Override
+    protected String forbiddenBecause() {
+        return "agents never run with permission checks switched off";
     }
 
     @Override
@@ -122,13 +138,7 @@ public class ClaudeCodeExecutor extends CliAgentExecutor {
             command.addAll(List.of("--model", model));
         }
         command.addAll(claude.extraArgs());
-        for (String argument : command) {
-            String lower = argument.toLowerCase(Locale.ROOT);
-            if (FORBIDDEN.stream().anyMatch(lower::contains)) {
-                throw new IllegalStateException("gleaner.runner.claude-code must not use '" + argument
-                        + "': agents never run with permission checks switched off.");
-            }
-        }
+        refuseForbidden(command); // all of it: the permission modes are settings too
         return command;
     }
 
