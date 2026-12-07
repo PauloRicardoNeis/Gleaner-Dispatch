@@ -27,6 +27,7 @@ import com.gleanerdispatch.backlog.Executor;
 import com.gleanerdispatch.backlog.SpawnedTasks;
 import com.gleanerdispatch.backlog.Task;
 import com.gleanerdispatch.backlog.TaskConflictException;
+import com.gleanerdispatch.backlog.TaskKind;
 import com.gleanerdispatch.backlog.TaskNotFoundException;
 import com.gleanerdispatch.dispatch.Run.WindowUsage;
 import com.gleanerdispatch.runner.RunJob;
@@ -72,6 +73,15 @@ import com.gleanerdispatch.usage.UsageWindow;
  */
 @Service
 public class RunService {
+
+    /** Added to the prompt of an asset task; what is sent is what the run records. */
+    static final String ASSET_INSTRUCTION = """
+
+
+            ---
+            Save what you make as files in the current folder. The files you leave there are what gets
+            delivered; nothing outside it is. End with a short note on what the files are.
+            """;
 
     private static final Logger log = LoggerFactory.getLogger(RunService.class);
 
@@ -190,6 +200,10 @@ public class RunService {
             String prompt = task.spawn() != null
                     ? task.prompt() + SpawnedTasks.promptInstruction(task, settings.maxSpawnedTasks())
                     : task.prompt();
+            if (task.kind() == TaskKind.ASSET) {
+                // The files it leaves in its folder are the delivery; it has to know that.
+                prompt += ASSET_INSTRUCTION;
+            }
             TaskEstimate estimate = estimates.estimateFor(task);
             long id = runs.insert(task.id(), executor.id(), executor.planId(), now, usageBefore, prompt,
                     estimate.percent(), costWindow, trigger);

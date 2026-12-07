@@ -74,7 +74,7 @@ Legend: `[x]` done, `[~]` built but not yet proven against the real provider or 
 - [~] Codex local executor (`codex exec`, on a flow shared with Claude Code; its command line was checked against `--help` only)
 - [~] Gemini usage collector: Gemini CLI's Code Assist quota call with its Google sign-in (see docs/collectors.md); tested against a fake endpoint only
 - [ ] Cloud agent executors (Claude Code on the web, Codex cloud)
-- [ ] Asset deliverables
+- [x] Asset deliverables: asset tasks run in an empty folder where the agent may write, and the files it leaves go to `outbox/<task>-run-<id>/` (docs/runner.md); proven with a fake agent only
 - [~] Run as a background service on login (`service/`, see docs/service.md; the Windows scripts were tried with a throw-away copy, the scheduled task was never registered, and the Linux and macOS templates are untried)
 
 ## Known gaps and follow-ups
@@ -110,6 +110,8 @@ dashboard, the command line and a failing run all behaved.
       Code again and check `gleaner collectors`)
 - [x] `codex app-server` rate limits call works with the installed Codex version (Codex CLI 0.169.1 on Windows:
       both windows read)
+- [ ] An asset task on real Claude Code and Codex: `Edit(./**)` lets Claude Code write in its folder and nowhere else, and Codex's `workspace-write` sandbox does the same
+- [ ] Codex asset tasks: the three `-c sandbox_workspace_write...` overrides (no extra writable folders, no temporary folders) are accepted by a real `codex exec`, win over `~/.codex/config.toml`, and the final answer file is still written (docs/runner.md, "The command line")
 - [ ] Gemini quota call returns readings with the local Gemini CLI Google sign-in (sign in with `gemini`, start Gleaner, check the Plans page and the event log for `gemini/` failures)
 - [ ] Claude Code status line posts reach Gleaner and show `Gleaner · 5h …` (set `statusLine` as in docs/collectors.md, ask Claude one thing, look at the Plans page: samples marked STATUSLINE appear only when the usage endpoint fails)
 - [ ] Claude Code headless flags and allowed-tools list behave as expected on a real repo

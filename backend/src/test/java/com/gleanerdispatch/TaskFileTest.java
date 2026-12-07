@@ -184,6 +184,6 @@ class TaskFileTest {
             assertThat(task.enabled()).as(name).isFalse();
         }
         assertThat(new RoutesFileReader().parse(Files.readString(Path.of("../config/routes.yaml"))).routes())
-                .extracting(RoutesFileReader.RouteEntry::id).containsExactly("code-default", "chat-default");
+                .extracting(RoutesFileReader.RouteEntry::id).containsExactly("code-default", "chat-default", "asset-default");
     }
 }

@@ -202,6 +202,11 @@ public class Runner {
         if (kept) {
             message += " The worktree is kept at %s (branch %s) for inspection.".formatted(worktree, job.branch());
         }
+        // An executor removes its scratch folder unless it holds files that were not delivered (asset tasks).
+        Path scratch = job.paths() != null ? job.paths().scratch() : null;
+        if (scratch != null && Files.isDirectory(scratch)) {
+            message += " What the agent made is kept in %s.".formatted(scratch);
+        }
         return new RunResult(reason, message, null, kept ? job.branch() : null, null);
     }
 

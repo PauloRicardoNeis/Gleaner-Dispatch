@@ -45,6 +45,22 @@ public class CodexExecutor extends CliAgentExecutor {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
+    /**
+     * Narrows {@code workspace-write} to the folder the agent works in, for asset tasks. By
+     * itself that mode also lets commands write in the system's temporary folders and in any
+     * extra folder the owner's {@code ~/.codex/config.toml} lists under
+     * {@code sandbox_workspace_write.writable_roots}; what is written there would neither be
+     * delivered nor cleaned up. These overrides take all of that away. The settings cannot put
+     * any of it back: {@link CodexArguments} refuses every override of a {@code sandbox...} key.
+     *
+     * <p>The three key names are found inside the program file of Codex CLI 0.174.0, next to
+     * each other, and are in Codex's configuration reference; no run has shown them at work.
+     */
+    static final List<String> ASSET_SANDBOX = List.of(
+            "-c", "sandbox_workspace_write.writable_roots=[]",
+            "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true",
+            "-c", "sandbox_workspace_write.exclude_slash_tmp=true");
+
     private final RunnerProperties.Codex codex;
 
     @Autowired
@@ -80,8 +96,8 @@ public class CodexExecutor extends CliAgentExecutor {
     }
 
     @Override
-    protected List<String> commandFromSettings(boolean chat) {
-        return command(null, chat, Path.of("answer.md"));
+    protected List<String> commandFromSettings(AgentMode mode) {
+        return command(null, mode, Path.of("answer.md"));
     }
 
     @Override
@@ -95,8 +111,8 @@ public class CodexExecutor extends CliAgentExecutor {
     }
 
     @Override
-    protected AgentSession openSession(String model, boolean chat) throws IOException {
-        return new Session(model, chat);
+    protected AgentSession openSession(String model, AgentMode mode) throws IOException {
+        return new Session(model, mode);
     }
 
     /**
@@ -115,21 +131,28 @@ public class CodexExecutor extends CliAgentExecutor {
      *   --skip-git-repo-check [--model &lt;model&gt;] --output-last-message &lt;file&gt; [extra args]
      * </pre>
      *
-     * {@code --skip-git-repo-check} is there because a chat task's scratch folder is not a
-     * git repository, and Codex refuses to start outside one without it.
+     * An asset task is started like a chat task but with {@code --sandbox workspace-write} and
+     * {@link #ASSET_SANDBOX}: its commands may write in the folder it works in, an empty scratch
+     * folder, and nowhere else.
+     *
+     * {@code --skip-git-repo-check} is there because a chat or asset task's scratch folder is
+     * not a git repository, and Codex refuses to start outside one without it.
      *
      * @param model      the executor's model, or null for Codex's default
-     * @param chat       true for chat tasks (read-only sandbox), false for code tasks
+     * @param mode       what the run is for
      * @param answerFile where Codex writes its final message
      */
-    public List<String> command(String model, boolean chat, Path answerFile) {
+    public List<String> command(String model, AgentMode mode, Path answerFile) {
         // Only what the settings add is checked; the sandbox flags below are the runner's own.
         refuseForbidden(Stream.concat(codex.command().stream().skip(1), codex.extraArgs().stream()).toList());
         List<String> command = new ArrayList<>(codex.command());
         command.addAll(List.of("exec", "--json", "--color", "never",
-                "--sandbox", chat ? "read-only" : "workspace-write",
+                "--sandbox", mode == AgentMode.CHAT ? "read-only" : "workspace-write",
                 "-c", "approval_policy=never"));
-        if (chat) {
+        if (mode == AgentMode.ASSET) {
+            command.addAll(ASSET_SANDBOX);
+        }
+        if (mode != AgentMode.CODE) {
             command.add("--skip-git-repo-check");
         }
         if (model != null && !model.isBlank()) {
@@ -151,11 +174,11 @@ public class CodexExecutor extends CliAgentExecutor {
         private final List<String> command;
         private final AtomicReference<String> lastError = new AtomicReference<>();
 
-        Session(String model, boolean chat) throws IOException {
+        Session(String model, AgentMode mode) throws IOException {
             // Not in the agent's folder: there it would end up in the commit, and a read-only task has no business writing.
             this.answerFile = Files.createTempFile("gleaner-codex-answer-", ".md");
             try {
-                this.command = CodexExecutor.this.command(model, chat, answerFile);
+                this.command = CodexExecutor.this.command(model, mode, answerFile);
             } catch (RuntimeException e) {
                 close(); // no session comes of this, so nobody else would remove the file
                 throw e;

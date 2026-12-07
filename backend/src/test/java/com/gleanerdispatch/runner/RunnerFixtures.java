@@ -119,7 +119,7 @@ public final class RunnerFixtures {
     private static RunnerProperties properties(RunnerProperties.ClaudeCode claude, RunnerProperties.Codex codex,
             List<String> ghCommand) {
         return new RunnerProperties(2, Duration.ofSeconds(2), List.of("git"), ghCommand, Duration.ofMinutes(2),
-                List.of("PATH", "HOME"), claude, codex);
+                List.of("PATH", "HOME", "LANG"), claude, codex);
     }
 
     private static RunnerProperties.ClaudeCode claudeCode(List<String> command, List<String> extraArgs) {
@@ -128,6 +128,8 @@ public final class RunnerFixtures {
                 List.of("Read", "Edit", "Write", "Glob", "Grep", "Bash(git status *)", "Bash(git diff *)",
                         "Bash(git log *)", "Bash(git add *)", "Bash(git commit *)"),
                 "dontAsk", List.of("Read", "Glob", "Grep", "WebSearch", "WebFetch"), List.of("WebSearch", "WebFetch"),
+                "dontAsk", List.of("Read", "Write", "Edit", "Glob", "Grep", "WebSearch", "WebFetch"),
+                List.of("Edit(./**)", "WebSearch", "WebFetch"),
                 extraArgs, List.of("CLAUDE_CONFIG_DIR"));
     }
 

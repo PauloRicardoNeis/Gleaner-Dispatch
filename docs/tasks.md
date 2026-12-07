@@ -128,14 +128,14 @@ A key that is not in this table is an error, so typos are caught.
 | `title` | text | required | One line for lists. |
 | `tier` | `scheduled`, `backlog`, `evergreen` | `backlog` | Priority tier, see "Dispatch order" below. |
 | `rank` | whole number | `100` | Lower runs first within the tier. |
-| `kind` | `code`, `chat`, `asset` | required | What the task produces: changes to a repo, a text answer, or a single file. |
+| `kind` | `code`, `chat`, `asset` | required | What the task produces: changes to a repo, a text answer, or files (an image, a report, a data file) delivered to the outbox. |
 | `prompt` | text, usually a `\|` block | required | The instructions given to the agent. |
 | `workspace.repo` | path | required for `code` | The repository (or folder) the agent works in. |
 | `workspace.base_branch` | branch name | `main` | The branch new work starts from. |
 | `delivery` | `branch`, `commit`, `pull_request`, `cloud_agent`, `file` | `branch` for code, `file` otherwise | How the result reaches you. Code tasks use one of the first four; chat and asset tasks always use `file` (the outbox). |
 | `estimate.cost_percent` | number, above 0 up to 100 | `5` | Your guess of the cost of one run, as a share of a weekly window. The dispatcher refines it from past runs without changing the file, see [dispatch.md](dispatch.md). |
 | `estimate.max_minutes` | whole number, at least 1 | `30` | Wall-clock limit for one run. |
-| `route` | a route id from `routes.yaml` | `code-default` for code, `chat-default` for chat, none for asset | Which executors may take the task. |
+| `route` | a route id from `routes.yaml` | `code-default` for code, `chat-default` for chat, `asset-default` for asset | Which executors may take the task. |
 | `deadline` | `2026-12-15` or `2026-12-15T18:00:00Z` | none | Soft deadline. A bare date means 00:00 UTC that day. Within 48 hours of it (or past it) a `scheduled` task jumps to the front of the queue. |
 | `every` | a number and `m`, `h`, `d` or `w`: `90m`, `12h`, `7d`, `2w` | none (always due) | Evergreen only: the shortest time between two runs. |
 | `output.spawn_tasks.tier` | `scheduled`, `backlog` | `backlog` | Tier of the follow-up tasks this task files. |

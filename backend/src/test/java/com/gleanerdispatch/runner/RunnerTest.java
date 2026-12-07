@@ -122,6 +122,31 @@ class RunnerTest {
     }
 
     @Test
+    void aCancelledAssetRunKeepsWhatTheAgentMadeAndSaysWhere() {
+        runner = runnerWithFakeClaude();
+        RunPaths paths = runner.pathsFor(3, "my-task");
+        RunJob job = new RunJob(3, "my-task", "Title", TaskKind.ASSET, "FAKE_SLEEP", null, null, Delivery.FILE, null,
+                Duration.ofMinutes(30), "claude-code-local", ExecutorType.CLAUDE_CODE, null, paths);
+        // The fake agent's two notes are the files it "made" before it was stopped.
+        Path pidFile = paths.scratch().resolve("fake-claude.pid");
+        Path childPidFile = paths.scratch().resolve("fake-claude-child.pid");
+
+        runner.submit(job, recorder);
+        await().atMost(PATIENCE).until(() -> Files.exists(pidFile) && Files.exists(childPidFile)
+                && Files.size(pidFile) > 0 && Files.size(childPidFile) > 0);
+        assertThat(runner.cancel(3)).isTrue();
+        RunResult result = recorder.await(3);
+
+        assertThat(result.status()).isEqualTo(RunStatus.CANCELLED);
+        assertThat(result.message()).startsWith("Cancelled.").contains("kept in " + paths.scratch());
+        assertThat(pidFile).exists();
+        assertThat(childPidFile).exists();
+        assertThat(paths.outboxFile()).doesNotExist();
+        awaitDead(pidFile);
+        awaitDead(childPidFile);
+    }
+
+    @Test
     void aJobForAToolWithoutAnExecutorFailsCleanly() {
         runner = runnerWithFakeClaude();
         RunJob job = new RunJob(3, "my-task", "Title", TaskKind.CODE, "prompt", repo.toString(), "main", Delivery.BRANCH,

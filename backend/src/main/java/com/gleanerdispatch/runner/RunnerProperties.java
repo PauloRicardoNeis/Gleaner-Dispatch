@@ -66,6 +66,9 @@ public record RunnerProperties(
      * @param chatPermissionMode chat tasks: {@code --permission-mode}; {@code dontAsk} refuses everything not allowed
      * @param chatTools          chat tasks: {@code --tools}, the only built-in tools that exist for the agent
      * @param chatAllowedTools   chat tasks: {@code --allowedTools}
+     * @param assetPermissionMode asset tasks: {@code --permission-mode}
+     * @param assetTools         asset tasks: {@code --tools}
+     * @param assetAllowedTools  asset tasks: {@code --allowedTools}; file edits only inside the run's own folder
      * @param extraArgs          added at the end of the command line as they are
      * @param envPassthrough     environment variables only Claude Code needs, added to the shared
      *                           {@code gleaner.runner.env-passthrough}
@@ -80,6 +83,9 @@ public record RunnerProperties(
             @DefaultValue("dontAsk") String chatPermissionMode,
             @DefaultValue({ "Read", "Glob", "Grep", "WebSearch", "WebFetch" }) List<String> chatTools,
             @DefaultValue({ "WebSearch", "WebFetch" }) List<String> chatAllowedTools,
+            @DefaultValue("dontAsk") String assetPermissionMode,
+            @DefaultValue({ "Read", "Write", "Edit", "Glob", "Grep", "WebSearch", "WebFetch" }) List<String> assetTools,
+            @DefaultValue({ "Edit(./**)", "WebSearch", "WebFetch" }) List<String> assetAllowedTools,
             List<String> extraArgs,
             @DefaultValue({ "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_GIT_BASH_PATH" }) List<String> envPassthrough) {
 
@@ -88,6 +94,8 @@ public record RunnerProperties(
             allowedTools = copy(allowedTools);
             chatTools = copy(chatTools);
             chatAllowedTools = copy(chatAllowedTools);
+            assetTools = copy(assetTools);
+            assetAllowedTools = copy(assetAllowedTools);
             extraArgs = copy(extraArgs);
             envPassthrough = copy(envPassthrough);
         }
