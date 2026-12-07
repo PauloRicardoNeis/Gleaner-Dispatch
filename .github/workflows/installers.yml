@@ -93,6 +93,18 @@ jobs:
           if (-not $exe) { Get-ChildItem "$env:LOCALAPPDATA\Gleaner Dispatch" -Recurse | Select-Object -First 50 | ForEach-Object FullName; throw 'gleaner-dispatch.exe was not installed' }
           $env:GLEANER_E2E_APP = $exe.FullName
           $env:GLEANER_E2E_RESOURCES = $exe.DirectoryName
+          # What the installer put down, next to what was built: if the backend cannot start,
+          # this tells a damaged or different jar apart from a problem in how it is started.
+          $built = Get-Item resources/backend/gleaner-dispatch.jar
+          $installed = Get-Item (Join-Path $exe.DirectoryName 'backend/gleaner-dispatch.jar')
+          "built:     $($built.Length) bytes $((Get-FileHash $built.FullName).Hash)"
+          "installed: $($installed.Length) bytes $((Get-FileHash $installed.FullName).Hash)"
+          $java = Join-Path $exe.DirectoryName 'runtime/bin/java.exe'
+          & $java -cp $installed.FullName -XshowSettings:properties -version 2>&1 | Select-String 'java.class.path|java.version ='
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead($installed.FullName)
+          "jar entries: $($zip.Entries.Count); launcher: $(($zip.Entries | Where-Object FullName -like '*/launch/JarLauncher.class').FullName)"
+          $zip.Dispose()
           cargo test --features end-to-end --test app_end_to_end
       - name: Install and test the .deb
         if: runner.os == 'Linux'

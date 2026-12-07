@@ -246,6 +246,12 @@ impl Worker {
             log: log_path,
             extra_env: Vec::new(),
         };
+        log::info!(
+            "starting {} -jar {} ({} bytes)",
+            spec.java.display(),
+            spec.jar.display(),
+            std::fs::metadata(&spec.jar).map(|m| m.len()).unwrap_or(0)
+        );
         match Backend::start(&spec, log) {
             Ok(backend) => {
                 self.backend = Some((backend, Instant::now()));
