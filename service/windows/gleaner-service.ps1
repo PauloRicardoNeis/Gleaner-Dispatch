@@ -35,8 +35,15 @@ $Root = Split-Path (Split-Path $PSScriptRoot)
 $BackendDir = Join-Path $Root 'backend'
 $Port = if ($env:GLEANER_PORT) { [int]$env:GLEANER_PORT } else { 8080 }
 $StatusUrl = "http://127.0.0.1:$Port/api/status"
-# The app resolves a relative data folder against backend\, where it is started from.
-$DataDir = [IO.Path]::GetFullPath([IO.Path]::Combine($BackendDir, $(if ($env:GLEANER_DATA_DIR) { $env:GLEANER_DATA_DIR } else { '..\data' })))
+# The repository's config\ and data\, or the folders GLEANER_CONFIG_DIR and GLEANER_DATA_DIR name
+# (a relative one counts from backend\, as it always has). Start passes them to the app as full
+# paths, so the app never has to guess them from the folder it was started in.
+function Resolve-Folder([string]$FromEnvironment, [string]$Default) {
+    $folder = if ($FromEnvironment) { $FromEnvironment } else { $Default }
+    return [IO.Path]::GetFullPath([IO.Path]::Combine($BackendDir, $folder))
+}
+$ConfigDir = Resolve-Folder $env:GLEANER_CONFIG_DIR '..\config'
+$DataDir = Resolve-Folder $env:GLEANER_DATA_DIR '..\data'
 $LogFile = Join-Path $DataDir 'logs\gleaner.log'
 
 function Write-Line([string]$Text) { Write-Host $Text }
@@ -107,6 +114,9 @@ function Invoke-Start {
     # The log setting makes Spring Boot write to a file that rolls over at 10 MB, keeping 7 old ones.
     $arguments = "-jar `"$jar`" `"--logging.file.name=$LogFile`""
     if (-not $PSCmdlet.ShouldProcess("$javaw $arguments", 'Start')) { return }
+    # The app inherits these; the log file and the app then agree on the data folder.
+    $env:GLEANER_CONFIG_DIR = $ConfigDir
+    $env:GLEANER_DATA_DIR = $DataDir
     $process = Start-Process -FilePath $javaw -ArgumentList $arguments -WorkingDirectory $BackendDir -PassThru
 
     Write-Line "Starting Gleaner Dispatch (process $($process.Id)), log in $LogFile ..."
@@ -169,6 +179,7 @@ function Invoke-Status {
         Write-Line "Running:          no (nothing listens on port $Port)"
     }
 
+    Write-Line "Folders:          config $ConfigDir, data $DataDir"
     if (Test-Path -LiteralPath $LogFile) {
         $log = Get-Item -LiteralPath $LogFile
         Write-Line "Log:              $LogFile ($([math]::Round($log.Length / 1KB)) KB, last written $($log.LastWriteTime))"

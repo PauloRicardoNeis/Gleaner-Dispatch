@@ -62,7 +62,9 @@ What if: Performing the operation "Register the scheduled task" on target "Glean
 3. **The jar.** It takes the newest `gleaner-dispatch-*.jar` in `backend\build\libs\`. Without one
    it says how to build it.
 4. **Start.** It runs the jar with `javaw.exe`, the Java that has no console window, from
-   `backend\` (so the default `config\` and `data\` folders are the ones in the repository).
+   `backend\`. It hands the app the full paths of its config and data folders: the repository's
+   `config\` and `data\`, or the ones `GLEANER_CONFIG_DIR` and `GLEANER_DATA_DIR` name (a relative
+   one counts from `backend\`). `status` shows which folders those are.
 5. **Wait.** It waits up to two minutes for `http://127.0.0.1:<port>/api/status` to answer and
    says so. If the app stops instead, it prints the error from the log, for example a mistake in
    `config\plans.yaml`.
