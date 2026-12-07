@@ -159,11 +159,34 @@ files it leaves in the folder are the delivery. Afterwards the runner copies eve
 left, with its sub-folders, to `data/outbox/<task-id>-run-<id>/` (the folder appears whole or not
 at all), and writes the agent's closing message to `data/outbox/<task-id>-run-<id>.md`.
 
-- Links the agent leaves are never followed or delivered (one could point anywhere on your
-  computer); the run's message lists what was left out.
-- No files means a failed run. More than 200 files or 500 MB is not delivered either.
-- An existing outbox folder is never overwritten. When the files cannot be delivered, or the agent
-  failed after making some, the scratch folder is kept and the message says where.
+- Links the agent leaves are never followed, delivered or cleaned up through (one could point
+  anywhere on your computer). That holds for symbolic links and for Windows junctions (`mklink /J`,
+  which anyone may make and which Java's own file walk goes straight into): the runner does not
+  look inside a linked folder, removes the link and never what it points at, and delivers nothing
+  whose real place on disk is outside the scratch folder. The run's message lists what was left
+  out (the first 20 names, then a count).
+- No files means a failed run. More than 200 files, 500 MB, or 5,000 entries counting sub-folders
+  and left-out entries, is not delivered either. The limits are applied while the folder is read,
+  so a folder with a million files is given up on at the 201st, not listed first.
+- An existing outbox folder is never overwritten.
+- **One rule for the scratch folder: it is deleted only after its files were delivered, or when it
+  holds no file to keep.** Otherwise it stays, whatever went wrong: the agent failed after making
+  files, the run was cancelled or ran out of time, the outbox could not be written (disk full, a
+  path that cannot be made), a file has a name this system cannot handle, or there was too much
+  to deliver. The run's message says where it is ("kept in ..."), and the transcript has a
+  `scratch_kept` event. Nothing is delivered in part: a file that cannot be copied fails the whole
+  delivery, with a message that names the file.
+- The agent's closing message is an extra. If the files arrived but the note could not be written,
+  the run still succeeds and its message says so.
+
+**Processes the agent leaves running.** When the agent's process ends by itself, in any kind of
+task, the runner stops whatever it started that is still running before it goes on to commit or
+collect, so nothing changes the folder while it is read. To know what to stop, it notes the
+agent's child processes every half second while the agent runs (`ProcessTree.Offspring`). That is
+a best effort, not a fence: a process whose starter ended before a look saw it is missed. (Windows
+remembers who started a process, so there the agent's own children are always found; the gap is
+only further down the tree.) The transcript has a `leftover_processes_stopped` event when any
+were found.
 
 ## Guardrails
 
@@ -178,7 +201,7 @@ at all), and writes the agent's closing message to `data/outbox/<task-id>-run-<i
 | Stop at 1.5x the cost estimate | Usage is read every 2 minutes while a run is active; a run during which the plan's longest window rose by more than 1.5 times its estimate is cancelled. See "The 1.5x stop". | `RunService.stopOverruns` |
 | One run per plan | `RunService.start` refuses a second run on a plan with an active one (HTTP 409 for run-now). | `RunService` |
 | Output is a branch or draft PR; nothing merges | Pull requests are always opened with `--draft`. There is no code that merges. | `openDraftPullRequest` |
-| Asset tasks write only in their own folder | An asset task runs in an empty scratch folder. Claude Code may edit files only under it (`Edit(./**)`, no Bash); Codex gets `workspace-write` there. The runner copies only regular files out; links are never followed or delivered, and an existing delivery is never overwritten. | `asset-allowed-tools`, `CliAgentExecutor.runAssetTask` |
+| Asset tasks write only in their own folder | An asset task runs in an empty scratch folder. Claude Code may edit files only under it (`Edit(./**)`, no Bash); Codex gets `workspace-write` there, with the temporary folders and any extra writable folders from your Codex settings taken away (not verified, see below). The runner copies only regular files out; links and junctions are never followed, delivered or deleted through, and an existing delivery is never overwritten. Work that was not delivered is never deleted. | `asset-allowed-tools`, `CodexExecutor.ASSET_SANDBOX`, `CliAgentExecutor.runAssetTask`, `AssetFiles`, `AssetDelivery`, `FileTrees` |
 | Untrusted input runs read-only | Chat tasks run in an empty folder: Claude Code has web tools but none that write or run, Codex is started with its `read-only` sandbox (not verified). Code tasks have no web access by default. | `chat-tools`, `allowed-tools`, `CodexExecutor.command` |
 | Kill switch | "Pause everything" cancels every active run and "pause one plan" cancels that plan's run; the tasks go back to `ready`. `POST /api/runs/{id}/cancel` stops one run. | `PauseService`, `RunService.cancelBecausePaused` |
 | Audit | The `run` row keeps the prompt as sent, both usage readings and the result link; the transcript keeps every line the agent printed and every git command the runner ran. | `RunRepository`, `Transcript` |
@@ -202,7 +225,10 @@ Things to know that the guardrails do **not** cover:
   widen the sandbox, but that file can: the sandbox mode and the approval policy on the command
   line should win over what the file says about those two (not verified), while other keys in it,
   such as `sandbox_workspace_write.writable_roots` or `network_access`, are yours and are not
-  overridden. An MCP server you configured is started for the agent as well.
+  overridden. The one exception is an asset task: there the runner overrides `writable_roots` and
+  the two temporary-folder keys itself (see "The command line"), so your file is not meant
+  to widen where an asset run's commands write (not verified). An MCP server you configured is
+  started for the agent as well.
   `--ignore-user-config` switches the file off; add it under `codex.extra-args` if you want that.
   This has not been tried.
 - **Codex's sandbox is Codex's own, and nothing about it was verified.** The runner asks for it
@@ -226,7 +252,8 @@ data/
 ├─ worktrees/run-<id>/              code tasks: where the agent works. Removed after delivery,
 │                                   kept after a failure, a timeout or a cancel.
 ├─ scratch/run-<id>/                chat and asset tasks: the empty folder the agent runs in. Removed,
-│                                   except when an asset run's files could not be delivered.
+│                                   except when it holds files of an asset run that were not delivered
+│                                   (failure, cancel, timeout, too much, or the outbox could not be written).
 ├─ transcripts/run-<id>.jsonl       the audit trail of one run, kept for good
 ├─ outbox/<task-id>-run-<id>.md     chat tasks: the final answer; asset tasks: the agent's closing note
 └─ outbox/<task-id>-run-<id>/       asset tasks: the files the agent made
@@ -272,7 +299,8 @@ The ones you are most likely to change:
 The executor's `model` in `config/routes.yaml` becomes `--model`, for both agents.
 
 Codex has no setting for the sandbox on purpose: a code task is always started with
-`workspace-write` and a chat task with `read-only`. The settings cannot change that either. These
+`workspace-write`, a chat task with `read-only`, and an asset task with `workspace-write` narrowed
+to its own folder. The settings cannot change that either. These
 are refused at startup when they appear in `codex.extra-args` or after the program in
 `codex.command`:
 
@@ -376,8 +404,24 @@ codex exec --json --color never --sandbox read-only -c approval_policy=never
   --skip-git-repo-check [--model <model>] --output-last-message <temporary file> [extra args]
 ```
 
-For an asset task, the same as a chat task but with `--sandbox workspace-write`: its commands may
-write only in its own empty folder (and the system's temporary folder, as Codex's sandbox allows).
+For an asset task:
+
+```
+codex exec --json --color never --sandbox workspace-write -c approval_policy=never
+  -c sandbox_workspace_write.writable_roots=[]
+  -c sandbox_workspace_write.exclude_tmpdir_env_var=true
+  -c sandbox_workspace_write.exclude_slash_tmp=true
+  --skip-git-repo-check [--model <model>] --output-last-message <temporary file> [extra args]
+```
+
+By itself `workspace-write` also lets the agent's commands write in the system's temporary folders
+(`/tmp` and `$TMPDIR`) and in every folder your `~/.codex/config.toml` lists under
+`sandbox_workspace_write.writable_roots`. Files written there would not be delivered and not be
+cleaned up, so for an asset task the three overrides take all of that away: its commands are
+meant to write in its own empty folder and nowhere else. A tool the agent runs that insists on a
+temporary folder will fail there; that is the price. Code tasks keep Codex's defaults, because
+builds and tests commonly need a temporary folder. `codex.extra-args` cannot undo the overrides:
+every `-c` whose key starts with `sandbox` is refused at startup, and so is `--add-dir`.
 
 `--skip-git-repo-check` is there because a chat or asset task's empty folder is not a git repository.
 
@@ -418,6 +462,7 @@ inside the program file or is a guess, and says so.
 | The prompt on standard input | In the help: without a prompt argument "instructions are read from stdin". Not run. |
 | `--json` prints events as JSON lines | In the help. Not run. |
 | `--sandbox workspace-write` and `read-only` | In the help as possible values, described only as "the sandbox policy to use when executing model-generated shell commands". Not run. |
+| An asset task can write in its scratch folder and nowhere else (`sandbox_workspace_write.writable_roots=[]`, `exclude_tmpdir_env_var=true`, `exclude_slash_tmp=true`) | **Not confirmed.** Added on 2026-12-07 after a review. The help of Codex CLI 0.174.0 does not mention the keys; the three names stand next to each other inside the program file (`writable_roots`, `network_access`, `exclude_tmpdir_env_var`, `exclude_slash_tmp`) and are in Codex's configuration reference as remembered. That a `-c` override wins over `config.toml` and over a profile (`--profile`) for these keys, that `[]` arrives as an empty TOML list (through `codex.cmd` too), and that the sandbox then really refuses the temporary folders, were not tried: no `codex exec` was started. The answer file (`--output-last-message`) is in the temporary folder; that Codex writes it itself, outside the sandbox, is the same guess as for a chat task. |
 | A code task can write in its worktree and nowhere else | **Not confirmed.** It is what the flag asks for. The help does not say what `workspace-write` allows; from memory of the documentation it also allows the temporary folders. Not run on any system. |
 | A code task has no network | From memory of the documentation; not in the help. Not run. |
 | A chat task can change nothing | **Not confirmed.** It is what `read-only` asks for. Not run. |

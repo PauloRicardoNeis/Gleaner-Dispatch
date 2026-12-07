@@ -107,6 +107,7 @@ dashboard, the command line and a failing run all behaved.
 - [x] `codex app-server` rate limits call works with the installed Codex version (Codex CLI 0.169.1 on Windows:
       both windows read)
 - [ ] An asset task on real Claude Code and Codex: `Edit(./**)` lets Claude Code write in its folder and nowhere else, and Codex's `workspace-write` sandbox does the same
+- [ ] Codex asset tasks: the three `-c sandbox_workspace_write...` overrides (no extra writable folders, no temporary folders) are accepted by a real `codex exec`, win over `~/.codex/config.toml`, and the final answer file is still written (docs/runner.md, "The command line")
 - [ ] Claude Code headless flags and allowed-tools list behave as expected on a real repo
 - [ ] Plan names and windows in `config/plans.yaml` match the real subscriptions
 - [ ] Reading Claude usage every 2 minutes during a run does not hit a rate limit
