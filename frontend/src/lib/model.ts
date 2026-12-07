@@ -179,7 +179,8 @@ function round1(value: number): number {
 // ---------------------------------------------------------------------------------------------
 // Tasks
 
-export type TaskLane = "needs" | "running" | "ready" | "waiting" | "recurring" | "paused" | "done";
+/** "disabled": `enabled: false` in its file; listed, but the dispatcher never takes it. */
+export type TaskLane = "needs" | "running" | "ready" | "waiting" | "recurring" | "paused" | "disabled" | "done";
 
 export const LANE_LABELS: Record<TaskLane, string> = {
   needs: "Needs you",
@@ -188,6 +189,7 @@ export const LANE_LABELS: Record<TaskLane, string> = {
   waiting: "Waiting for quota",
   recurring: "Recurring",
   paused: "Paused",
+  disabled: "Switched off",
   done: "Done",
 };
 
@@ -204,6 +206,7 @@ export function laneDot(lane: TaskLane): DotKind {
     case "recurring":
       return "idle";
     case "paused":
+    case "disabled":
     case "done":
       return "muted";
   }
@@ -309,7 +312,8 @@ export function taskViews(tasks: Task[], context: TaskContext): TaskView[] {
         lane = "done";
         break;
       default:
-        lane = recurring ? "recurring" : roomy != null ? "ready" : "waiting";
+        // A switched-off task is never dispatched, so it is not lined up for quota either.
+        lane = task.enabled === false ? "disabled" : recurring ? "recurring" : roomy != null ? "ready" : "waiting";
     }
     if (runId != null) {
       lane = "running";
@@ -350,7 +354,7 @@ export function taskViews(tasks: Task[], context: TaskContext): TaskView[] {
     };
   });
 
-  const rank: Record<TaskLane, number> = { needs: 0, running: 1, ready: 2, waiting: 2, recurring: 2, paused: 3, done: 4 };
+  const rank: Record<TaskLane, number> = { needs: 0, running: 1, ready: 2, waiting: 2, recurring: 2, paused: 3, disabled: 3, done: 4 };
   return views.sort((a, b) => rank[a.lane] - rank[b.lane]);
 }
 
@@ -412,6 +416,12 @@ function describeTask(
       };
     case "paused":
       return { rowStatus: "paused", statusText: "paused by you", why: "paused tasks are skipped until you resume them" };
+    case "disabled":
+      return {
+        rowStatus: "switched off",
+        statusText: "switched off (enabled: false), never dispatched",
+        why: "its file says enabled: false; switch it on to let the dispatcher take it",
+      };
     case "done":
       return {
         rowStatus: (task.status ?? "done").toLowerCase(),
