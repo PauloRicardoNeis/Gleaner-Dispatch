@@ -45,6 +45,20 @@ class LocalOriginGuardTest {
     }
 
     @Test
+    void aPageServedByAnotherProgramOnThisComputerCannotChangeAnythingEither() throws Exception {
+        // Same name, another port (or another name for this computer): another site, whatever it is called.
+        for (String[] pair : new String[][] {{"127.0.0.1:8080", "http://127.0.0.1:3000"},
+                {"localhost:8080", "http://localhost:9999"}, {"127.0.0.1:8080", "http://localhost:8080"},
+                {"127.0.0.1:8080", "http://127.0.0.1"}, {"localhost:8080", "https://localhost:8443"},
+                {"127.0.0.1:8080", "http://localhost:5174"}}) {
+            mvc.perform(post("/api/dispatch/pause").header("Host", pair[0]).header("Origin", pair[1]))
+                    .andExpect(status().isForbidden())
+                    .andExpect(content().string(Matchers.startsWith("Refused:")));
+        }
+        mvc.perform(get("/api/dispatch")).andExpect(status().isOk()).andExpect(jsonPath("$.paused").value(false));
+    }
+
+    @Test
     void aRequestAddressedToAnotherNameIsRefusedEvenToRead() throws Exception {
         for (String host : new String[] {"evil.example", "evil.example:8080", "127.0.0.1.nip.io", "192.168.0.10:8080"}) {
             mvc.perform(get("/api/dispatch").header("Host", host)).andExpect(status().isForbidden());
@@ -58,9 +72,11 @@ class LocalOriginGuardTest {
         mvc.perform(post("/api/dispatch/pause").header("Host", "127.0.0.1:8080")).andExpect(status().isOk());
         mvc.perform(post("/api/dispatch/resume").header("Host", "127.0.0.1:8080")).andExpect(status().isOk());
         // The dashboard or the desktop window on the backend itself, and Vite's dev server.
+        // The last two: Vite's dev server, whether it passes its own Host on or the backend's.
         for (String[] pair : new String[][] {{"127.0.0.1:8080", "http://127.0.0.1:8080"},
-                {"localhost:8080", "http://localhost:8080"}, {"localhost:5173", "http://localhost:5173"},
-                {"[::1]:8080", "http://[::1]:8080"}, {"LOCALHOST:8080", "http://LocalHost:8080"}}) {
+                {"localhost:8080", "http://localhost:8080"}, {"localhost", "http://localhost"},
+                {"[::1]:8080", "http://[::1]:8080"}, {"LOCALHOST:8080", "http://LocalHost:8080"},
+                {"localhost:5173", "http://localhost:5173"}, {"127.0.0.1:8080", "http://localhost:5173"}}) {
             mvc.perform(post("/api/dispatch/pause").header("Host", pair[0]).header("Origin", pair[1]))
                     .andExpect(status().isOk());
             mvc.perform(post("/api/dispatch/resume").header("Host", pair[0]).header("Origin", pair[1]))

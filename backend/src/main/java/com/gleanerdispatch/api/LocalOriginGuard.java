@@ -6,6 +6,7 @@ import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -32,8 +33,11 @@ import jakarta.servlet.http.HttpServletResponse;
  * {@code localhost}, {@code 127.0.0.1}, {@code ::1}; any port). A rebinding site's requests carry
  * its own name.</li>
  * <li>A request that can change something (anything but GET, HEAD and OPTIONS) must not come
- * from another site: when it has an {@code Origin} header, that origin must be one of the same
- * names. The dashboard (same origin, or Vite's dev server on localhost:5173), the desktop window
+ * from another site: when it has an {@code Origin} header, that origin must be the very address
+ * the request was sent to (same name and same port as the {@code Host} header), or one of the
+ * origins listed in {@code gleaner.api.allowed-origins} (by default Vite's dev server on port
+ * 5173). The name alone is not enough: any other program on this computer can serve a page on
+ * another localhost port, and such a page is another site. The dashboard, the desktop window
  * and the CLI all pass; the CLI and scripts such as curl send no {@code Origin} at all.</li>
  * </ul>
  *
@@ -45,10 +49,18 @@ public class LocalOriginGuard extends OncePerRequestFilter {
 
     private static final Set<String> SAFE_METHODS = Set.of("GET", "HEAD", "OPTIONS");
 
-    private final Set<String> allowedHosts;
+    /** A name and a port, as in a Host header or an origin; the port is -1 when none was written. */
+    private record Address(String name, int port) {
+    }
 
-    public LocalOriginGuard(@Value("${gleaner.api.allowed-hosts:localhost,127.0.0.1,::1}") List<String> allowedHosts) {
+    private final Set<String> allowedHosts;
+    private final Set<String> allowedOrigins;
+
+    public LocalOriginGuard(@Value("${gleaner.api.allowed-hosts:localhost,127.0.0.1,::1}") List<String> allowedHosts,
+            @Value("${gleaner.api.allowed-origins:http://localhost:5173,http://127.0.0.1:5173}") List<String> allowedOrigins) {
         this.allowedHosts = allowedHosts.stream().map(LocalOriginGuard::bare).collect(Collectors.toUnmodifiableSet());
+        this.allowedOrigins = allowedOrigins.stream().map(LocalOriginGuard::origin)
+                .filter(Objects::nonNull).collect(Collectors.toUnmodifiableSet());
     }
 
     @Override
@@ -71,20 +83,56 @@ public class LocalOriginGuard extends OncePerRequestFilter {
         if (host == null || !allowedHosts.contains(hostName(host))) {
             return "Refused: this API only answers requests addressed to this computer (localhost or 127.0.0.1).";
         }
-        if (origin != null && !SAFE_METHODS.contains(method.toUpperCase(Locale.ROOT)) && !allowedOrigin(origin)) {
+        if (origin != null && !SAFE_METHODS.contains(method.toUpperCase(Locale.ROOT)) && !allowedOrigin(origin, host)) {
             return "Refused: a web page from " + origin + " may not change anything here.";
         }
         return null;
     }
 
-    private boolean allowedOrigin(String origin) {
-        try {
-            URI uri = new URI(origin);
-            String scheme = uri.getScheme();
-            return uri.getHost() != null && ("http".equals(scheme) || "https".equals(scheme))
-                    && allowedHosts.contains(bare(uri.getHost()));
-        } catch (URISyntaxException e) {
+    /** True for the origin the request itself was sent to, and for the origins named in the settings. */
+    private boolean allowedOrigin(String origin, String host) {
+        URI uri = httpOrigin(origin);
+        if (uri == null) {
             return false; // includes "null", sent by sandboxed frames and local files
+        }
+        // A browser writes the port in Origin and in Host alike, or in neither when it is the scheme's own.
+        Address from = new Address(bare(uri.getHost()), uri.getPort());
+        return from.equals(address(host)) || allowedOrigins.contains(origin(origin));
+    }
+
+    /** The origin as a URI when it is an http or https one with a name, else null. */
+    private static URI httpOrigin(String origin) {
+        try {
+            URI uri = new URI(origin.trim());
+            String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+            return uri.getHost() != null && (scheme.equals("http") || scheme.equals("https")) ? uri : null;
+        } catch (URISyntaxException e) {
+            return null;
+        }
+    }
+
+    /** One spelling per origin, for comparing: {@code http://LocalHost:5173/} → {@code http://localhost:5173}; null if it is none. */
+    private static String origin(String origin) {
+        URI uri = httpOrigin(origin);
+        if (uri == null) {
+            return null;
+        }
+        String name = bare(uri.getHost());
+        return uri.getScheme().toLowerCase(Locale.ROOT) + "://" + (name.contains(":") ? "[" + name + "]" : name)
+                + (uri.getPort() < 0 ? "" : ":" + uri.getPort());
+    }
+
+    /** {@code localhost:8080} → (localhost, 8080); {@code [::1]} → (::1, -1). A port that is no number never matches. */
+    private static Address address(String hostHeader) {
+        String host = hostHeader.trim();
+        int colon = host.startsWith("[") ? host.indexOf(':', Math.max(host.indexOf(']'), 0)) : host.indexOf(':');
+        if (colon < 0) {
+            return new Address(hostName(host), -1);
+        }
+        try {
+            return new Address(hostName(host), Integer.parseInt(host.substring(colon + 1)));
+        } catch (NumberFormatException e) {
+            return new Address(hostName(host), Integer.MIN_VALUE);
         }
     }
 
