@@ -16,6 +16,8 @@ import java.time.Instant;
  * @param spendableBefore the plan's budget left in this tick just before this task, in percent;
  *                        null when no executor was picked
  * @param estimatePercent the task's estimated cost, in percent of the plan's longest window
+ * @param runId           the run this decision started: set on a {@link DispatchOutcome#LAUNCHED}
+ *                        row, null on every other row and on rows stored before runs were recorded
  */
 public record DispatchDecision(
         long id,
@@ -29,7 +31,8 @@ public record DispatchDecision(
         DispatchOutcome decision,
         String reason,
         Double spendableBefore,
-        Double estimatePercent) {
+        Double estimatePercent,
+        Long runId) {
 
     /** True when the decider picked an executor for the task, whatever happened next. */
     public boolean hasExecutor() {

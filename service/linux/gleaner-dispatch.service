@@ -1,0 +1,32 @@
+# Starts Gleaner Dispatch when you sign in and keeps it running: a systemd user unit.
+# Untested template; install it as described in docs/service.md ("Linux"):
+#   1. Replace /path/to/Gleaner-Dispatch below with the folder of your clone.
+#   2. cp service/linux/gleaner-dispatch.service ~/.config/systemd/user/
+#   3. systemctl --user daemon-reload && systemctl --user enable --now gleaner-dispatch
+# Its output goes to the journal: journalctl --user -u gleaner-dispatch -f
+
+[Unit]
+Description=Gleaner Dispatch (spends leftover AI subscription quota)
+After=network-online.target
+
+[Service]
+Type=simple
+# The gleaner launcher finds a Java 21 (GLEANER_JAVA_HOME, JAVA_HOME, the PATH) and starts the
+# backend from backend/, so the default config/ and data/ folders are the ones in the clone.
+ExecStart=/path/to/Gleaner-Dispatch/gleaner serve
+# A user service does not read your shell profile. The app looks up claude, codex, git and gh on
+# this PATH: add the folders they are in (run "command -v claude" in a terminal to see).
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# Uncomment when the Java 21 is not the one on the PATH.
+#Environment=GLEANER_JAVA_HOME=/usr/lib/jvm/java-21-openjdk
+# The app's own settings work here too, for example:
+#Environment=GLEANER_PORT=8080
+#Environment=GLEANER_DISPATCH_MODE=live
+# Java exits with 143 when systemd asks it to stop (SIGTERM): that is a clean stop, not a failure.
+SuccessExitStatus=143
+# Start it again if it crashes, but not after "systemctl --user stop".
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

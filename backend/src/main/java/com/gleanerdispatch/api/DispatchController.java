@@ -80,12 +80,17 @@ public class DispatchController {
         return dispatch.status();
     }
 
-    /** Past decisions, newest first, optionally only those made at or after {@code since}. */
+    /**
+     * Past decisions, newest first, optionally only those made at or after {@code since}.
+     * With {@code runId}, only the decision that started that run: one entry, or none for a run
+     * started by hand, before decisions recorded their run, or whose decision is too old to keep.
+     */
     @GetMapping("/api/dispatch/decisions")
     public List<DispatchDecision> decisions(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant since,
+            @RequestParam(required = false) Long runId,
             @RequestParam(defaultValue = "200") @Min(1) @Max(5000) int limit) {
-        return dispatch.decisions(since, limit);
+        return dispatch.decisions(since, runId, limit);
     }
 
     private static boolean names(PauseRequest request) {

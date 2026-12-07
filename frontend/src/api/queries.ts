@@ -4,7 +4,7 @@
 // 60 seconds (set once in main.tsx). Pages call these hooks instead of calling fetch themselves.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "./client";
-import type { Forecast, SampleRequest, TaskRequest, UsageSample } from "./client";
+import type { Forecast, SampleRequest, TaskChanges, TaskEdit, TaskRequest, UsageSample } from "./client";
 
 /** GET /api/status: every plan, its windows, the latest reading of each, the last tick. */
 export function useStatus() {
@@ -129,12 +129,16 @@ export function useTaskAction(id: string) {
   });
 }
 
-/** PATCH /api/tasks/{id} with a new rank, then reload the task list. */
-export function useSetRank(id: string) {
+/**
+ * PATCH /api/tasks/{id} with the fields that changed (the backend rewrites the task's file), then
+ * reload the task list. See toTaskChanges in lib/taskForm.ts for what the body holds.
+ */
+export function useUpdateTask(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (rank: number) =>
-      unwrap(await api.PATCH("/api/tasks/{id}", { params: { path: { id } }, body: { rank } })),
+    mutationFn: async (changes: TaskEdit) =>
+      // The cast only widens what openapi-typescript drops: a workspace may be null (see TaskEdit).
+      unwrap(await api.PATCH("/api/tasks/{id}", { params: { path: { id } }, body: changes as TaskChanges })),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["tasks"] }),
   });
 }

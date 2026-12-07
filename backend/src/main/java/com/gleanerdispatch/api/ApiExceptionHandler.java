@@ -24,6 +24,7 @@ import com.gleanerdispatch.usage.UnknownWindowException;
 
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
+import jakarta.validation.ElementKind;
 import jakarta.validation.Path;
 
 /**
@@ -71,16 +72,15 @@ public class ApiExceptionHandler {
         return invalid(problems);
     }
 
-    /** A query or path parameter that breaks a rule, e.g. {@code limit=0}, on a controller marked {@code @Validated}. */
+    /**
+     * A query or path parameter that breaks a rule, e.g. {@code limit=0}, on a controller marked
+     * {@code @Validated}; or a body a controller checked itself, e.g. a task after an edit.
+     */
     @ExceptionHandler(ConstraintViolationException.class)
     ProblemDetail invalidParameter(ConstraintViolationException e) {
         List<String> problems = new ArrayList<>();
         for (ConstraintViolation<?> violation : e.getConstraintViolations()) {
-            // The path is "methodName.parameterName"; the last part is what the caller wrote.
-            String name = null;
-            for (Path.Node node : violation.getPropertyPath()) {
-                name = node.getName();
-            }
+            String name = nameOf(violation.getPropertyPath());
             String rule = violation.getConstraintDescriptor().getAnnotation().annotationType().getSimpleName();
             Object limit = violation.getConstraintDescriptor().getAttributes().get("value");
             problems.add((name != null ? name + " " : "") + phrase(rule, limit, violation.getMessage()));
@@ -149,6 +149,21 @@ public class ApiExceptionHandler {
             case "Max" -> limit != null ? "must be at most " + limit : fallback;
             default -> fallback;
         };
+    }
+
+    /**
+     * What the caller wrote. For a method parameter the path is "methodName.parameterName" and
+     * the last part is the name; for a checked object it is the field, such as "workspace.repo".
+     */
+    private static String nameOf(Path path) {
+        String last = null;
+        boolean parameter = false;
+        for (Path.Node node : path) {
+            parameter |= node.getKind() == ElementKind.METHOD;
+            last = node.getName();
+        }
+        String whole = path.toString();
+        return parameter || whole.isEmpty() ? last : whole;
     }
 
     /** The number of a {@code @Min} or {@code @Max} rule: Spring keeps it as the error's second argument. */

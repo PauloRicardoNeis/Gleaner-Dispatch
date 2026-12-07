@@ -56,7 +56,7 @@ dispatch/RunService  ── RunJob ──────────────►
 
 | Step | Run status | Task status | Event |
 |---|---|---|---|
-| `RunService.start` (or run-now) | `queued` | `ready` → `running` | `run_started` |
+| `RunService.start` (or run-now) | `queued`, with `trigger` `dispatched` (or `run_now`) | `ready` → `running` | `run_started` |
 | A worker picks it up | `running` | | |
 | The agent finishes and the work is delivered | `succeeded` | `done` (evergreen: back to `ready`) | `run_finished` |
 | The agent fails, or changed nothing | `failed` | `failed` | `run_finished` |

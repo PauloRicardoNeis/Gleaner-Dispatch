@@ -5,14 +5,17 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * The backlog commands: list tasks, show one, file a new one, and the owner's buttons
- * (approve, cancel, pause, resume, change rank). Each is one call to {@code /api/tasks}.
+ * The backlog commands: list tasks, show one, file a new one, edit one, and the owner's
+ * buttons (approve, cancel, pause, resume, change rank). Each is one call to {@code /api/tasks}.
  */
 final class TaskCommands {
 
@@ -70,17 +73,101 @@ final class TaskCommands {
         putIfGiven(request, "id", args.option("id"));
         request.put("title", required(args, "title"));
         request.put("kind", required(args, "kind"));
-        request.put("prompt", prompt(args));
+        String prompt = prompt(args, "add-task");
+        if (prompt == null) {
+            throw CliException.usage("add-task needs either --prompt or --prompt-file");
+        }
+        request.put("prompt", prompt);
+        if (args.option("repo") == null && args.option("base-branch") != null) {
+            throw CliException.usage("--base-branch needs --repo");
+        }
+        putDefinition(ctx, args, request);
+        if (args.flag("no-review")) {
+            request.put("needsReview", false);
+        }
+        String body = ctx.api().post("/api/tasks", request);
+        if (ctx.printedRaw(args, body)) {
+            return;
+        }
+        JsonNode task = ApiClient.parse(body);
+        String id = UsageCommands.text(task, "id");
+        String status = Format.word(UsageCommands.text(task, "status"));
+        ctx.out().println("Added task " + id + " (" + status + ")."
+                + ("needs_review".equals(status) ? " Approve it with: gleaner approve " + id : ""));
+    }
+
+    /** What {@code edit-task --clear} accepts, and the field of the request each one empties. */
+    static final Map<String, String> CLEARABLE = clearable();
+
+    /**
+     * PATCH /api/tasks/{id} with only the fields given: the backend merges them into the task
+     * (JSON Merge Patch), so everything not typed stays as it is. {@code --clear} sends null,
+     * which takes a field back to its default.
+     */
+    static void editTask(CliContext ctx, CliArgs args) {
+        ObjectNode request = ApiClient.newObject();
+        putIfGiven(request, "title", args.option("title"));
+        putIfGiven(request, "kind", args.option("kind"));
+        putIfGiven(request, "prompt", prompt(args, "edit-task"));
+        putDefinition(ctx, args, request);
+        if (args.flag("enable") && args.flag("disable")) {
+            throw CliException.usage("edit-task takes --enable or --disable, not both");
+        }
+        if (args.flag("enable") || args.flag("disable")) {
+            request.put("enabled", args.flag("enable"));
+        }
+        if (args.flag("review") && args.flag("no-review")) {
+            throw CliException.usage("edit-task takes --review or --no-review, not both");
+        }
+        if (args.flag("review") || args.flag("no-review")) {
+            request.put("needsReview", args.flag("review"));
+        }
+        if (args.option("clear") != null) {
+            for (String name : args.option("clear").split(",")) {
+                String field = CLEARABLE.get(name.trim());
+                if (field == null) {
+                    throw CliException.usage("--clear takes " + String.join(", ", CLEARABLE.keySet()) + "; got \"" + name.trim() + "\"");
+                }
+                ObjectNode parent = request;
+                String[] parts = field.split("\\.");
+                for (int i = 0; i < parts.length - 1; i++) {
+                    parent = parent.has(parts[i]) ? (ObjectNode) parent.get(parts[i]) : parent.putObject(parts[i]);
+                }
+                parent.putNull(parts[parts.length - 1]);
+            }
+        }
+        if (request.isEmpty()) {
+            throw CliException.usage("edit-task needs at least one option: what to change");
+        }
+        String body = ctx.api().patch(path(args.positional(0), ""), request);
+        if (!ctx.printedRaw(args, body)) {
+            ctx.out().println("Changed task " + UsageCommands.text(ApiClient.parse(body), "id") + ".");
+        }
+    }
+
+    private static Map<String, String> clearable() {
+        Map<String, String> fields = new LinkedHashMap<>();
+        fields.put("rank", "rank");
+        fields.put("base-branch", "workspace.baseBranch");
+        fields.put("delivery", "delivery");
+        fields.put("cost", "estimate.costPercent");
+        fields.put("max-minutes", "estimate.maxMinutes");
+        fields.put("route", "routeId");
+        fields.put("deadline", "deadline");
+        fields.put("every", "every");
+        return Collections.unmodifiableMap(fields);
+    }
+
+    /** The definition options add-task and edit-task share, each only when it was typed. */
+    private static void putDefinition(CliContext ctx, CliArgs args, ObjectNode request) {
         putIfGiven(request, "tier", args.option("tier"));
         if (args.intOption("rank") != null) {
             request.put("rank", args.intOption("rank"));
         }
-        if (args.option("repo") != null) {
+        if (args.option("repo") != null || args.option("base-branch") != null) {
             ObjectNode workspace = request.putObject("workspace");
-            workspace.put("repo", args.option("repo"));
+            putIfGiven(workspace, "repo", args.option("repo"));
             putIfGiven(workspace, "baseBranch", args.option("base-branch"));
-        } else if (args.option("base-branch") != null) {
-            throw CliException.usage("--base-branch needs --repo");
         }
         putIfGiven(request, "delivery", args.option("delivery"));
         if (args.option("cost") != null || args.option("max-minutes") != null) {
@@ -97,18 +184,6 @@ final class TaskCommands {
             request.put("deadline", ctx.format().parseDeadline(args.option("deadline"), "--deadline").toString());
         }
         putIfGiven(request, "every", args.option("every"));
-        if (args.flag("no-review")) {
-            request.put("needsReview", false);
-        }
-        String body = ctx.api().post("/api/tasks", request);
-        if (ctx.printedRaw(args, body)) {
-            return;
-        }
-        JsonNode task = ApiClient.parse(body);
-        String id = UsageCommands.text(task, "id");
-        String status = Format.word(UsageCommands.text(task, "status"));
-        ctx.out().println("Added task " + id + " (" + status + ")."
-                + ("needs_review".equals(status) ? " Approve it with: gleaner approve " + id : ""));
     }
 
     /** POST /api/tasks/{id}/approve, cancel, pause or resume. */
@@ -144,14 +219,17 @@ final class TaskCommands {
         return value;
     }
 
-    /** The prompt from {@code --prompt}, or the content of the file named by {@code --prompt-file}. */
-    private static String prompt(CliArgs args) {
+    /**
+     * The prompt from {@code --prompt}, or the content of the file named by {@code --prompt-file};
+     * null when neither was given.
+     */
+    private static String prompt(CliArgs args, String command) {
         String inline = args.option("prompt");
         String file = args.option("prompt-file");
-        if ((inline == null) == (file == null)) {
-            throw CliException.usage("add-task needs either --prompt or --prompt-file");
+        if (inline != null && file != null) {
+            throw CliException.usage(command + " needs either --prompt or --prompt-file");
         }
-        if (inline != null) {
+        if (file == null) {
             return inline;
         }
         try {

@@ -26,8 +26,9 @@ public interface RunLauncher {
      * {@code ready}. The launcher marks the task {@code running}
      * ({@code BacklogService.markRunning}) and reports the plan as busy until the run ends.
      *
+     * @return the id of the run that was started; the dispatcher stores it on its decision
      * @throws RuntimeException when nothing was started; the dispatcher then records the task
      *                          as skipped with the exception's message as the reason
      */
-    void launch(Task task, Executor executor);
+    long launch(Task task, Executor executor);
 }

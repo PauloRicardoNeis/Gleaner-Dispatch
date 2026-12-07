@@ -107,7 +107,8 @@ rises, the next forecast shrinks the spendable amount, and the budget shrinks wi
 | `dry-run` (default) | Nothing. Its status stays `ready`. | `would_run` |
 | `live` | It is handed to the `RunLauncher`, which starts a run. | `launched`, or `skipped` with the reason if nothing started |
 
-`RunLauncher` is the door to the runner: `isPlanBusy(planId)` and `launch(task, executor)`.
+`RunLauncher` is the door to the runner: `isPlanBusy(planId)` and `launch(task, executor)`,
+which returns the id of the run it started.
 The app's launcher is `RunnerRunLauncher`. It asks `RunService.hasActiveRun` and calls
 `RunService.start`, which marks the task `running`, stores the run and hands the job to the
 runner (see [runner.md](runner.md)). A launch is refused, and recorded as `skipped` with the
@@ -137,7 +138,18 @@ refuses every launch with `runner not connected`. It is a safety net, not a mode
 
 The `dispatch_decision` table gets rows on every tick: one per candidate task, or a single
 `idle` row. Each row has the mode, the task, the executor and plan (when one was picked), the
-decision, the reason, the plan's budget just before the task, and the task's estimate.
+decision, the reason, the plan's budget just before the task, and the task's estimate. A
+`launched` row also has the id of the run it started (`runId`).
+
+Each run also records how it was started, in `trigger`: `DISPATCHED` (the dispatcher picked
+it) or `RUN_NOW` (you started it by hand). Together they make a run's "why now" exact, with
+nothing guessed from times:
+
+- `RUN_NOW`: "started by hand".
+- `DISPATCHED`: the dashboard asks `GET /api/dispatch/decisions?runId=<id>` and shows that
+  decision's reason; if the decision is older than `keep-decisions`, it says so.
+- No `trigger`: the run is older than migration V7, which added both columns, and the
+  dashboard says it was not recorded.
 Rows older than `keep-decisions` (default 14 days) are deleted.
 
 The event log (type `dispatch`) is quieter. A line is written only when the set of picked
@@ -216,7 +228,7 @@ stays paused until you resume that plan.
 | `GET /api/dispatch` | Mode, the global pause, every plan (paused, busy, budget, windows with forecasts) and the latest pass's decisions |
 | `POST /api/dispatch/pause` | Body `{"planId": "claude-max", "reason": "release week"}`; both fields optional. No `planId` (or no body) pauses everything. |
 | `POST /api/dispatch/resume` | Same body; `reason` is ignored |
-| `GET /api/dispatch/decisions?since=&limit=` | Past decisions, newest first. `since` is an ISO-8601 time; `limit` defaults to 200 (max 5000). |
+| `GET /api/dispatch/decisions?since=&runId=&limit=` | Past decisions, newest first. `since` is an ISO-8601 time; `runId` keeps only the decision that started that run (one row or none); `limit` defaults to 200 (max 5000). |
 | `GET /api/tasks/{id}/estimate` | The estimate the dispatcher uses for one task: `percent`, `manualPercent`, `learned`, `runsCounted`, `averageActualPercent`, `basis`, `source` |
 | `GET /api/estimates` | The same for every task that is not removed |
 

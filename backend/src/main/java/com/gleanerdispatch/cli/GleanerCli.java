@@ -89,6 +89,17 @@ public final class GleanerCli {
                     Set.of("id", "title", "kind", "prompt", "prompt-file", "tier", "rank", "repo", "base-branch",
                             "delivery", "cost", "max-minutes", "route", "every", "deadline"),
                     Set.of("no-review"), 0, 0, TaskCommands::addTask),
+            new Command("edit-task", "<id> [options]", "Change a task; only the options you type change",
+                    List.of("Options: the same as add-task (except --id), plus:",
+                            "  --enable, --disable    let the dispatcher run it, or not",
+                            "  --review, --no-review  whether it starts as needs_review (its status stays)",
+                            "  --clear <fields>       back to the default: " + String.join(", ", TaskCommands.CLEARABLE.keySet()),
+                            "",
+                            "The backend rewrites the task's file. Not while the task runs.",
+                            "Example: gleaner edit-task fix-the-flaky-login-test --title \"Fix the login test\" --clear deadline"),
+                    Set.of("title", "kind", "prompt", "prompt-file", "tier", "rank", "repo", "base-branch",
+                            "delivery", "cost", "max-minutes", "route", "every", "deadline", "clear"),
+                    Set.of("enable", "disable", "review", "no-review"), 1, 1, TaskCommands::editTask),
             new Command("approve", "<id>", "Let a task that waits for review run", List.of(),
                     Set.of(), Set.of(), 1, 1, (ctx, args) -> TaskCommands.action(ctx, args, "approve")),
             new Command("cancel", "<id>", "Take a task out of the queue for good", List.of(),
@@ -279,7 +290,7 @@ public final class GleanerCli {
         text.append("Usage: gleaner <command> [arguments] [--json] [--url <address>]\n\n");
         text.append("Talks to the Gleaner Dispatch backend running on this computer.\n\n");
         section(text, "Usage and forecast", "status", "sample", "events", "collectors");
-        section(text, "Backlog", "tasks", "task", "add-task", "approve", "cancel", "pause-task", "resume-task", "rank");
+        section(text, "Backlog", "tasks", "task", "add-task", "edit-task", "approve", "cancel", "pause-task", "resume-task", "rank");
         section(text, "Dispatch and runs", "pause", "resume", "dispatch", "runs", "run", "run-now", "cancel-run");
         text.append("Other\n");
         text.append("  help [command]\n      Show this text, or the details of one command (also: <command> --help)\n");

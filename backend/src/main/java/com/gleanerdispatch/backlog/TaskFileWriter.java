@@ -12,9 +12,9 @@ import org.yaml.snakeyaml.nodes.Tag;
 import org.yaml.snakeyaml.representer.Representer;
 
 /**
- * Writes task files: the text of a new file for a task filed through the API, and the one
- * change the API makes to existing files (the rank). Files written here are read back by
- * {@link TaskFileReader} like any hand-written file.
+ * Writes task files: the whole text of a file for a task filed or edited through the API, and
+ * the one change that leaves the rest of an existing file alone (the rank). Files written here
+ * are read back by {@link TaskFileReader} like any hand-written file.
  */
 public final class TaskFileWriter {
 
@@ -24,7 +24,10 @@ public final class TaskFileWriter {
     private TaskFileWriter() {
     }
 
-    /** The YAML text for a new task, with keys in the same order as the examples in docs/tasks.md. */
+    /**
+     * The YAML text of a task, with keys in the same order as the examples in docs/tasks.md.
+     * Used for a new task and for an edited one; either way the file is written in full.
+     */
     public static String toYaml(String id, NewTask task) {
         Map<String, Object> yaml = new LinkedHashMap<>();
         yaml.put("id", id);
@@ -59,6 +62,9 @@ public final class TaskFileWriter {
             yaml.put("output", Map.of("spawn_tasks", spawn));
         }
         yaml.put("needs_review", task.needsReview() == null || task.needsReview());
+        if (Boolean.FALSE.equals(task.enabled())) {
+            yaml.put("enabled", false);
+        }
         putIfPresent(yaml, "parent", task.parentTaskId());
         yaml.put("source", EnumText.of(task.source() != null ? task.source() : TaskSource.API));
 
