@@ -1,13 +1,11 @@
 package com.gleanerdispatch.runner.collectors;
 
-import java.io.File;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
+import com.gleanerdispatch.runner.Programs;
 import com.gleanerdispatch.usage.SampleSource;
 
 /**
@@ -45,12 +43,12 @@ public class CodexAppServerSource implements UsageSource {
 
     @Override
     public boolean available() {
-        return findBinary(binary, System.getenv("PATH")).isPresent();
+        return Programs.find(binary, System.getenv("PATH")).isPresent();
     }
 
     @Override
     public List<WindowReading> read() throws Exception {
-        Path program = findBinary(binary, System.getenv("PATH"))
+        Path program = Programs.find(binary, System.getenv("PATH"))
                 .orElseThrow(() -> new SourceException("codex binary '" + binary + "' not found."));
         List<String> command = new ArrayList<>();
         command.add(program.toString());
@@ -62,36 +60,5 @@ public class CodexAppServerSource implements UsageSource {
                     + " Is Codex signed in with a ChatGPT plan (not an API key)?");
         }
         return readings;
-    }
-
-    /**
-     * Finds the program to run: the given path if it has a folder in it, otherwise the first
-     * match in the folders of {@code pathVariable} (on Windows also trying .exe and .cmd).
-     */
-    static Optional<Path> findBinary(String binary, String pathVariable) {
-        if (binary == null || binary.isBlank()) {
-            return Optional.empty();
-        }
-        if (binary.contains("/") || binary.contains(File.separator)) {
-            Path path = Path.of(binary);
-            return Files.isExecutable(path) && !Files.isDirectory(path) ? Optional.of(path) : Optional.empty();
-        }
-        if (pathVariable == null) {
-            return Optional.empty();
-        }
-        boolean windows = System.getProperty("os.name", "").toLowerCase().contains("win");
-        List<String> names = windows ? List.of(binary + ".exe", binary + ".cmd", binary) : List.of(binary);
-        for (String folder : pathVariable.split(File.pathSeparator)) {
-            if (folder.isBlank()) {
-                continue;
-            }
-            for (String name : names) {
-                Path candidate = Path.of(folder, name);
-                if (Files.isExecutable(candidate) && !Files.isDirectory(candidate)) {
-                    return Optional.of(candidate);
-                }
-            }
-        }
-        return Optional.empty();
     }
 }

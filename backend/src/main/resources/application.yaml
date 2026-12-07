@@ -106,13 +106,15 @@ gleaner:
     # Stopping a run: ask its processes to stop, wait this long, then kill what is still alive.
     kill-grace: PT5S
     # "git" and "gh" search your PATH; full paths also work. gh is only used to open draft pull requests.
-    git-binary: git
-    gh-binary: gh
+    # On Windows these must be real programs (.exe), not .cmd or .bat files: see docs/runner.md.
+    git-command: git
+    gh-command: gh
     # Give up on one git or gh command (a fetch, a push) after this long.
     tool-timeout: PT5M
     claude-code:
-      # "claude" searches your PATH; a full path also works.
-      binary: claude
+      # "claude" searches your PATH; a full path also works. A list adds fixed first arguments,
+      # for example [node, "C:/Users/you/AppData/Roaming/npm/node_modules/@anthropic-ai/claude-code/cli.js"].
+      command: claude
       # stream-json records every step in the transcript; json records only the final result.
       output-format: stream-json
       # The agent stops (and the run fails) after this many turns. 0 = no limit.
@@ -169,12 +171,20 @@ gleaner:
         - NODE_EXTRA_CA_CERTS
         # Windows equivalents of HOME and TMPDIR.
         - USERPROFILE
+        - HOMEDRIVE
+        - HOMEPATH
         - APPDATA
         - LOCALAPPDATA
+        - PROGRAMDATA
+        - PROGRAMFILES
         - SYSTEMROOT
+        - WINDIR
+        - COMSPEC
         - PATHEXT
         - TEMP
         - TMP
+        # Where Git Bash is, which Claude Code needs on Windows, when it is not in the usual place.
+        - CLAUDE_CODE_GIT_BASH_PATH
 
 springdoc:
   swagger-ui:

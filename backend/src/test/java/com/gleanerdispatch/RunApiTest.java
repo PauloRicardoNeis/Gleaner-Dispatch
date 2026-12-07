@@ -15,8 +15,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.DisabledOnOs;
-import org.junit.jupiter.api.condition.OS;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -38,7 +36,6 @@ import com.jayway.jsonpath.JsonPath;
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @DirtiesContext
-@DisabledOnOs(OS.WINDOWS)
 class RunApiTest {
 
     private static final Duration PATIENCE = Duration.ofSeconds(90);
@@ -50,8 +47,8 @@ class RunApiTest {
     static void useOwnFoldersAndTheFakeClaude(DynamicPropertyRegistry registry) {
         registry.add("gleaner.config-dir", CONFIG_DIR::toString);
         registry.add("gleaner.data-dir", () -> WORK_DIR.resolve("data").toString());
-        registry.add("gleaner.runner.claude-code.binary", () -> RunnerFixtures.installScript(WORK_DIR, "claude").toString());
-        registry.add("gleaner.runner.gh-binary", () -> WORK_DIR.resolve("no-such-gh").toString());
+        RunnerFixtures.register(registry, "gleaner.runner.claude-code.command", RunnerFixtures.fakeClaude());
+        RunnerFixtures.register(registry, "gleaner.runner.gh-command", RunnerFixtures.missingProgram(WORK_DIR, "no-such-gh"));
         registry.add("gleaner.runner.kill-grace", () -> "PT2S");
     }
 
@@ -174,7 +171,7 @@ class RunApiTest {
         mvc.perform(post("/api/tasks").contentType(MediaType.APPLICATION_JSON).content("""
                 {"id": "%s", "title": "Task %s", "kind": "code", "prompt": "%s", "delivery": "branch",
                  "workspace": {"repo": "%s", "baseBranch": "main"}, "needsReview": false}
-                """.formatted(id, id, prompt, REPO)))
+                """.formatted(id, id, prompt, REPO.toString().replace('\\', '/'))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("READY"));
     }

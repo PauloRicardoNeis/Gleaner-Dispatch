@@ -86,8 +86,10 @@ Legend: `[x]` done, `[~]` built but not yet proven against the real provider or 
 - [ ] Editing a task in the dashboard only changes its rank: the backend has no endpoint to change other fields (`PATCH /api/tasks/{id}` takes only `rank`)
 - [ ] Dashboard: "why now" of a run is matched to the decision log by time; a run id on the decision would be exact
 - [ ] Dashboard: Storybook entries and visual regression tests (step 10 of the UI implementation plan)
-- [ ] Windows: `gleaner.cmd`, the `npm.cmd` build step and process-tree killing are untested
-- [ ] `main` branch does not exist yet, so CI has not run on GitHub
+- [x] Windows: the runner starts and stops programs correctly (program lookup, argument quoting, batch files,
+      environment names, killing the process tree), all backend tests run on Windows, and so does the `npm.cmd` build step
+- [ ] Windows: `gleaner.cmd` is untested, and no real Claude Code run has been made there
+- [x] `main` branch exists and CI runs on GitHub (Linux and Windows for the backend)
 
 ## Things only Paulo can check
 

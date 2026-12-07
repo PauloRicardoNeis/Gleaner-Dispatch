@@ -19,13 +19,13 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.DisabledOnOs;
-import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpServer;
 
+import com.gleanerdispatch.runner.fake.FakeKeychain;
+import com.gleanerdispatch.runner.fake.JavaProgram;
 import com.gleanerdispatch.usage.SampleSource;
 
 /** The Claude source, against a fixture file and a fake usage endpoint on localhost. No real sign-in is used. */
@@ -146,11 +146,12 @@ class ClaudeCollectorTest {
 
     /** Stands in for the macOS Keychain: any command that prints the credentials JSON. */
     @Test
-    @DisabledOnOs(OS.WINDOWS)
     void readsTheTokenFromAKeychainCommandWhenThereIsNoFile() throws Exception {
         Path json = credentialsFile(NOW.plusSeconds(3600));
-        ClaudeCredentials viaCommand = new ClaudeCredentials(temp.resolve("missing.json"), List.of("cat", json.toString()));
-        ClaudeCredentials commandFails = new ClaudeCredentials(temp.resolve("missing.json"), List.of("false"));
+        ClaudeCredentials viaCommand = new ClaudeCredentials(temp.resolve("missing.json"),
+                JavaProgram.command(FakeKeychain.class, json.toString()));
+        ClaudeCredentials commandFails = new ClaudeCredentials(temp.resolve("missing.json"),
+                JavaProgram.command(FakeKeychain.class));
 
         assertThat(viaCommand.present()).isTrue();
         assertThat(viaCommand.read().accessToken()).isEqualTo(FAKE_TOKEN);

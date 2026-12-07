@@ -10,7 +10,6 @@ import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -18,12 +17,12 @@ import java.time.ZoneOffset;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.DisabledOnOs;
-import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 import tools.jackson.databind.JsonNode;
 
+import com.gleanerdispatch.runner.fake.FakeCodex;
+import com.gleanerdispatch.runner.fake.JavaProgram;
 import com.gleanerdispatch.usage.SampleSource;
 
 /**
@@ -114,21 +113,11 @@ class CodexCollectorTest {
     }
 
     @Test
-    @DisabledOnOs(OS.WINDOWS)
     void talksToAFakeCodexProcess() throws Exception {
         Path codexHome = Files.createDirectory(temp.resolve("codex-home"));
-        Path fake = script("fake-codex", """
-                #!/bin/sh
-                # Plays `codex app-server`: answers the two requests, and notes that it was started correctly.
-                echo "$1 $CODEX_HOME" > "$(dirname "$0")/started-with"
-                while IFS= read -r line; do
-                  case "$line" in
-                    *'"initialize"'*) echo '{"id":1,"result":{"userAgent":"fake"}}' ;;
-                    *'account/rateLimits/read'*) echo '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":25,"windowDurationMins":300,"resetsAt":1796014800},"secondary":{"usedPercent":40,"windowDurationMins":10080,"resetsAt":1796385600}}}}' ;;
-                  esac
-                done
-                """);
-        CodexAppServerSource source = new CodexAppServerSource(fake.toString(), List.of("app-server"), codexHome,
+        // The program is java, and its arguments pick the fake and end with what codex itself would get.
+        List<String> fake = JavaProgram.command(FakeCodex.class, temp.toString(), "app-server");
+        CodexAppServerSource source = new CodexAppServerSource(fake.get(0), fake.subList(1, fake.size()), codexHome,
                 Duration.ofSeconds(10));
 
         assertThat(source.available()).isTrue();
@@ -141,14 +130,9 @@ class CodexCollectorTest {
     }
 
     @Test
-    @DisabledOnOs(OS.WINDOWS)
     void aSilentProcessIsStoppedAfterTheTimeout() throws Exception {
-        Path fake = script("silent-codex", """
-                #!/bin/sh
-                echo $$ > "$(dirname "$0")/pid"
-                exec sleep 60
-                """);
-        CodexAppServerClient client = new CodexAppServerClient(List.of(fake.toString()), null, Duration.ofMillis(1500));
+        List<String> fake = JavaProgram.command(FakeCodex.class, temp.toString(), "silent");
+        CodexAppServerClient client = new CodexAppServerClient(fake, null, Duration.ofMillis(1500));
 
         long started = System.nanoTime();
         assertThatThrownBy(client::readRateLimits).isInstanceOf(SourceException.class)
@@ -165,17 +149,6 @@ class CodexCollectorTest {
                 List.of("app-server"), temp, Duration.ofSeconds(1));
 
         assertThat(byPath.available()).isFalse();
-        assertThat(CodexAppServerSource.findBinary("codex", temp.toString())).isEmpty();
-        assertThat(CodexAppServerSource.findBinary("codex", null)).isEmpty();
-    }
-
-    @Test
-    @DisabledOnOs(OS.WINDOWS)
-    void findsTheBinaryOnThePath() throws Exception {
-        Path fake = script("codex", "#!/bin/sh\n");
-        String path = temp.resolve("elsewhere") + java.io.File.pathSeparator + temp;
-
-        assertThat(CodexAppServerSource.findBinary("codex", path)).contains(fake);
     }
 
     // ---- session logs ----
@@ -240,12 +213,5 @@ class CodexCollectorTest {
         Files.writeString(log, ClaudeCollectorTest.fixture("codex-rollout.jsonl"));
         Files.setLastModifiedTime(log, FileTime.from(lastModified));
         return home;
-    }
-
-    private Path script(String name, String content) throws IOException {
-        Path file = temp.resolve(name);
-        Files.writeString(file, content);
-        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwxr-xr-x"));
-        return file;
     }
 }

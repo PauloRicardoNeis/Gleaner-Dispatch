@@ -28,7 +28,9 @@ import org.springframework.stereotype.Component;
 import com.gleanerdispatch.backlog.Delivery;
 import com.gleanerdispatch.backlog.ExecutorType;
 import com.gleanerdispatch.backlog.TaskKind;
+import com.gleanerdispatch.runner.HostOs;
 import com.gleanerdispatch.runner.ProcessTree;
+import com.gleanerdispatch.runner.Programs;
 import com.gleanerdispatch.runner.RunContext;
 import com.gleanerdispatch.runner.RunJob;
 import com.gleanerdispatch.runner.RunResult;
@@ -87,7 +89,7 @@ public class ClaudeCodeExecutor implements AgentExecutor {
     ClaudeCodeExecutor(RunnerProperties properties, Map<String, String> daemonEnvironment) {
         this.properties = properties;
         this.claude = properties.claudeCode();
-        this.daemonEnvironment = Map.copyOf(daemonEnvironment);
+        this.daemonEnvironment = HostOs.current().environment(daemonEnvironment);
         if (!OUTPUT_FORMATS.contains(claude.outputFormat())) {
             throw new IllegalStateException("gleaner.runner.claude-code.output-format must be one of "
                     + OUTPUT_FORMATS + ", got '" + claude.outputFormat() + "'");
@@ -278,11 +280,13 @@ public class ClaudeCodeExecutor implements AgentExecutor {
         }
         ToolOutput pullRequest;
         try {
-            pullRequest = tool(context, transcript, worktree, List.of(properties.ghBinary(), "pr", "create", "--draft",
-                    "--base", job.baseBranch(), "--head", branch, "--title", job.taskTitle(), "--body", pullRequestBody(job)));
+            List<String> command = new ArrayList<>(properties.ghCommand());
+            command.addAll(List.of("pr", "create", "--draft", "--base", job.baseBranch(), "--head", branch,
+                    "--title", job.taskTitle(), "--body", pullRequestBody(job)));
+            pullRequest = tool(context, transcript, worktree, command);
         } catch (IOException e) {
-            notes.add("The branch was pushed to origin, but `" + properties.ghBinary()
-                    + "` is not installed, so no pull request was opened. Open one from the branch by hand.");
+            notes.add("The branch was pushed to origin, but `%s` could not be started (%s), so no pull request was opened. Is GitHub's CLI installed? Open one from the branch by hand."
+                    .formatted(properties.ghCommand().get(0), e.getMessage()));
             return null;
         }
         String url = pullRequest.text().lines().map(String::strip).filter(l -> l.startsWith("http")).reduce((a, b) -> b)
@@ -353,13 +357,15 @@ public class ClaudeCodeExecutor implements AgentExecutor {
      * </pre>
      *
      * Every element is one argument handed straight to the operating system; no shell is
-     * involved, so nothing in the settings or the task can be read as shell syntax.
+     * involved, so nothing in the settings or the task can be read as shell syntax
+     * ({@link Programs} keeps that true on Windows).
      *
      * @param model the executor's model, or null for Claude Code's default
      * @param chat  true for chat tasks (read-only tools), false for code tasks
      */
     public List<String> command(String model, boolean chat) {
-        List<String> command = new ArrayList<>(List.of(claude.binary(), "-p", "--output-format", claude.outputFormat()));
+        List<String> command = new ArrayList<>(claude.command());
+        command.addAll(List.of("-p", "--output-format", claude.outputFormat()));
         if (claude.outputFormat().equals("stream-json")) {
             command.add("--verbose"); // Claude Code requires it for stream-json in print mode
         }
@@ -391,7 +397,7 @@ public class ClaudeCodeExecutor implements AgentExecutor {
     private AgentOutcome runAgent(RunJob job, RunContext context, Transcript transcript, Path folder, boolean chat)
             throws IOException, InterruptedException {
         List<String> command = command(job.model(), chat);
-        ProcessBuilder builder = new ProcessBuilder(command).directory(folder.toFile());
+        ProcessBuilder builder = new ProcessBuilder().directory(folder.toFile());
         Map<String, String> environment = builder.environment();
         environment.clear();
         for (String name : claude.envPassthrough()) {
@@ -405,10 +411,10 @@ public class ClaudeCodeExecutor implements AgentExecutor {
 
         Process process;
         try {
-            process = context.start(builder);
+            process = context.start(builder.command(Programs.launchable(command, daemonEnvironment.get("PATH"))));
         } catch (IOException e) {
-            throw new AgentNotStarted("Could not start '%s' (%s). Is Claude Code installed? Set gleaner.runner.claude-code.binary to its full path."
-                    .formatted(claude.binary(), e.getMessage()));
+            throw new AgentNotStarted("Could not start '%s' (%s). Is Claude Code installed? Set gleaner.runner.claude-code.command to its full path."
+                    .formatted(claude.command().get(0), e.getMessage()));
         }
         AtomicReference<JsonNode> result = new AtomicReference<>();
         Deque<String> lastErrors = new ArrayDeque<>();
@@ -562,12 +568,12 @@ public class ClaudeCodeExecutor implements AgentExecutor {
     }
 
     private ToolOutput git(RunContext context, Transcript transcript, Path folder, String... arguments) throws Exception {
-        List<String> command = new ArrayList<>(List.of(properties.gitBinary()));
+        List<String> command = new ArrayList<>(properties.gitCommand());
         command.addAll(Arrays.asList(arguments));
         try {
             return tool(context, transcript, folder, command);
         } catch (IOException e) {
-            throw new StepFailed("Could not run '%s' (%s). Is git installed?".formatted(properties.gitBinary(), e.getMessage()));
+            throw new StepFailed("Could not run '%s' (%s). Is git installed?".formatted(properties.gitCommand().get(0), e.getMessage()));
         }
     }
 
@@ -591,8 +597,8 @@ public class ClaudeCodeExecutor implements AgentExecutor {
     private ToolOutput tool(RunContext context, Transcript transcript, Path folder, List<String> command) throws Exception {
         Path captured = Files.createTempFile("gleaner-tool-", ".log");
         try {
-            ProcessBuilder builder = new ProcessBuilder(command).directory(folder.toFile())
-                    .redirectErrorStream(true).redirectOutput(captured.toFile());
+            ProcessBuilder builder = new ProcessBuilder(Programs.launchable(command, daemonEnvironment.get("PATH")))
+                    .directory(folder.toFile()).redirectErrorStream(true).redirectOutput(captured.toFile());
             builder.environment().put("GIT_TERMINAL_PROMPT", "0");
             builder.environment().put("GH_PROMPT_DISABLED", "1");
             Process process = context.start(builder);

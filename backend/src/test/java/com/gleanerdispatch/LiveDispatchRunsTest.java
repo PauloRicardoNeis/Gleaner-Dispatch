@@ -21,8 +21,6 @@ import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.DisabledOnOs;
-import org.junit.jupiter.api.condition.OS;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -74,7 +72,6 @@ import com.gleanerdispatch.usage.UsageService;
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
-@DisabledOnOs(OS.WINDOWS)
 class LiveDispatchRunsTest {
 
     private static final Duration PATIENCE = Duration.ofSeconds(90);
@@ -87,8 +84,8 @@ class LiveDispatchRunsTest {
     static void useOwnFoldersAndTheFakeClaude(DynamicPropertyRegistry registry) {
         registry.add("gleaner.config-dir", CONFIG_DIR::toString);
         registry.add("gleaner.data-dir", DATA_DIR::toString);
-        registry.add("gleaner.runner.claude-code.binary", () -> RunnerFixtures.installScript(WORK_DIR, "claude").toString());
-        registry.add("gleaner.runner.gh-binary", () -> WORK_DIR.resolve("no-such-gh").toString());
+        RunnerFixtures.register(registry, "gleaner.runner.claude-code.command", RunnerFixtures.fakeClaude());
+        RunnerFixtures.register(registry, "gleaner.runner.gh-command", RunnerFixtures.missingProgram(WORK_DIR, "no-such-gh"));
         registry.add("gleaner.runner.kill-grace", () -> "PT2S");
     }
 

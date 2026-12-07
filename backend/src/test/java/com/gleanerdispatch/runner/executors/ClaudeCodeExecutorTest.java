@@ -13,8 +13,6 @@ import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.DisabledOnOs;
-import org.junit.jupiter.api.condition.OS;
 
 import com.gleanerdispatch.backlog.Delivery;
 import com.gleanerdispatch.backlog.ExecutorType;
@@ -34,7 +32,6 @@ import tools.jackson.databind.ObjectMapper;
  * repository. Each test gets its own folder with a repository ("the owner's checkout") and a
  * data folder.
  */
-@DisabledOnOs(OS.WINDOWS)
 class ClaudeCodeExecutorTest {
 
     /** A prompt full of things a shell would trip over. It must arrive exactly like this. */
@@ -60,14 +57,14 @@ class ClaudeCodeExecutorTest {
 
     private Path dir;
     private Path repo;
-    private Path claude;
+    private List<String> claude;
     private RunPaths paths;
 
     @BeforeEach
     void setUp() {
         dir = RunnerFixtures.tempDir("executor-");
         repo = RunnerFixtures.newRepo(dir);
-        claude = RunnerFixtures.installScript(dir, "claude");
+        claude = RunnerFixtures.fakeClaude();
         Path data = dir.resolve("data");
         paths = new RunPaths(data.resolve("worktrees/run-1"), data.resolve("scratch/run-1"),
                 data.resolve("transcripts/run-1.jsonl"), data.resolve("outbox/my-task-run-1.md"));
@@ -165,17 +162,22 @@ class ClaudeCodeExecutorTest {
     void aPullRequestTaskPushesOnlyItsBranchAndOpensADraft() throws Exception {
         Path origin = addOrigin();
         String originMain = git(origin, "rev-parse", "main");
-        Path gh = RunnerFixtures.installScript(dir, "gh");
+        Path ghArguments = dir.resolve("gh.args");
 
-        RunResult result = executor(gh.toString(), List.of()).execute(codeJob(Delivery.PULL_REQUEST, PROMPT), CONTEXT);
+        RunResult result = executor(RunnerFixtures.fakeGh(ghArguments), List.of())
+                .execute(codeJob(Delivery.PULL_REQUEST, PROMPT), CONTEXT);
 
         assertThat(result.status()).as(result.message()).isEqualTo(RunStatus.SUCCEEDED);
         assertThat(result.resultLink()).isEqualTo("https://github.com/example/my-app/pull/7");
         assertThat(result.branch()).isEqualTo(BRANCH);
         assertThat(git(origin, "log", "--format=%s", "main.." + BRANCH)).isEqualTo("Gleaner: Write billing tests");
         assertThat(git(origin, "rev-parse", "main")).isEqualTo(originMain);
-        assertThat(Files.readString(Path.of(gh + ".args")))
-                .startsWith("pr create --draft --base main --head " + BRANCH + " --title Write billing tests --body ");
+        // Each argument arrived as one piece, and the prompt in the body exactly as written, quotes and all.
+        assertThat(Files.readString(ghArguments))
+                .startsWith(String.join("\n", "pr", "create", "--draft", "--base", "main", "--head", BRANCH,
+                        "--title", "Write billing tests", "--body", "Draft opened by Gleaner Dispatch"))
+                .contains("    " + PROMPT.lines().findFirst().orElseThrow() + "\n")
+                .endsWith("    Do not change production code & keep it small.\n\n");
         assertThat(paths.worktree()).doesNotExist();
     }
 
@@ -187,7 +189,7 @@ class ClaudeCodeExecutorTest {
 
         assertThat(result.status()).as(result.message()).isEqualTo(RunStatus.SUCCEEDED);
         assertThat(result.resultLink()).isEqualTo(BRANCH);
-        assertThat(result.message()).contains("is not installed, so no pull request was opened");
+        assertThat(result.message()).contains("could not be started").contains("so no pull request was opened");
         assertThat(git(origin, "rev-parse", "--verify", BRANCH)).isNotEmpty();
     }
 
@@ -241,35 +243,40 @@ class ClaudeCodeExecutorTest {
     @Test
     void aMissingClaudeProgramFailsTheRunAndLeavesNothingBehind() throws Exception {
         ClaudeCodeExecutor executor = new ClaudeCodeExecutor(
-                RunnerFixtures.properties(dir.resolve("no-such-claude"), "gh", List.of()), environment());
+                RunnerFixtures.properties(RunnerFixtures.missingProgram(dir, "no-such-claude"), List.of("gh"), List.of()),
+                environment());
 
         RunResult result = executor.execute(codeJob(Delivery.BRANCH, PROMPT), CONTEXT);
 
         assertThat(result.status()).isEqualTo(RunStatus.FAILED);
-        assertThat(result.message()).contains("Could not start").contains("gleaner.runner.claude-code.binary");
+        assertThat(result.message()).contains("Could not start").contains("gleaner.runner.claude-code.command");
         assertThat(paths.worktree()).doesNotExist();
         assertThat(git(repo, "branch", "--list", BRANCH)).isEmpty();
     }
 
     @Test
     void theFlagThatSwitchesPermissionChecksOffIsRefusedAtStartup() {
-        assertThatThrownBy(() -> executor("gh", List.of("--dangerously-skip-permissions")))
+        assertThatThrownBy(() -> executor(List.of("gh"), List.of("--dangerously-skip-permissions")))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("--dangerously-skip-permissions");
-        assertThatThrownBy(() -> executor("gh", List.of("--permission-mode=bypassPermissions")))
+        assertThatThrownBy(() -> executor(List.of("gh"), List.of("--permission-mode=bypassPermissions")))
                 .isInstanceOf(IllegalStateException.class);
     }
 
     @Test
     void theCommandLineIsBuiltFromTheSettings() {
-        assertThat(executor().command(null, false)).containsExactly(claude.toString(), "-p",
+        // The command from the settings comes first, whole; the flags follow it.
+        List<String> code = executor().command(null, false);
+        assertThat(code.subList(0, claude.size())).isEqualTo(claude);
+        assertThat(code.subList(claude.size(), code.size())).containsExactly("-p",
                 "--output-format", "stream-json", "--verbose",
                 "--permission-mode", "acceptEdits",
                 "--allowedTools", "Read,Edit,Write,Glob,Grep,Bash(git status *),Bash(git diff *),Bash(git log *),"
                         + "Bash(git add *),Bash(git commit *)",
                 "--max-turns", "40");
-        assertThat(executor("gh", List.of("--permission-prompts", "none")).command("sonnet", true)).containsExactly(
-                claude.toString(), "-p",
+        List<String> chat = executor(List.of("gh"), List.of("--permission-prompts", "none")).command("sonnet", true);
+        assertThat(chat.subList(claude.size(), chat.size())).containsExactly(
+                "-p",
                 "--output-format", "stream-json", "--verbose",
                 "--permission-mode", "dontAsk",
                 "--tools", "Read,Glob,Grep,WebSearch,WebFetch",
@@ -280,10 +287,10 @@ class ClaudeCodeExecutorTest {
     }
 
     private ClaudeCodeExecutor executor() {
-        return executor(dir.resolve("no-such-gh").toString(), List.of());
+        return executor(RunnerFixtures.missingProgram(dir, "no-such-gh"), List.of());
     }
 
-    private ClaudeCodeExecutor executor(String gh, List<String> extraArgs) {
+    private ClaudeCodeExecutor executor(List<String> gh, List<String> extraArgs) {
         return new ClaudeCodeExecutor(RunnerFixtures.properties(claude, gh, extraArgs), environment());
     }
 

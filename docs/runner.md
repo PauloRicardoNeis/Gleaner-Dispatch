@@ -194,7 +194,7 @@ The ones you are most likely to change:
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `claude-code.binary` | `claude` | The program to start. Use a full path if the daemon's PATH does not have it. |
+| `claude-code.command` | `claude` | The program to start. Use a full path if the daemon's PATH does not have it. A list adds fixed first arguments, for example `[node, C:/path/to/cli.js]`. |
 | `claude-code.allowed-tools` | Read, Edit, Write, Glob, Grep, and `Bash(...)` for git status, diff, log, add, commit | What a code task may do without asking. Add `Bash(./gradlew test *)` or `Bash(npm test *)` to let the agent run your tests. |
 | `claude-code.permission-mode` | `acceptEdits` | Permission mode for code tasks. |
 | `claude-code.max-turns` | `40` | The agent stops after this many turns. |
@@ -203,9 +203,37 @@ The ones you are most likely to change:
 | `claude-code.env-passthrough` | PATH, HOME, ... | The only environment variables the agent gets. `ANTHROPIC_API_KEY` is deliberately not on it: with that variable set, Claude Code bills the API instead of your subscription. |
 | `max-concurrent-runs` | `2` | Worker threads. More jobs wait as `queued`. |
 | `kill-grace` | `PT5S` | How long a process gets to stop by itself before it is killed. |
-| `gh-binary`, `git-binary`, `tool-timeout` | `gh`, `git`, `PT5M` | The helper programs, and the limit for one git or gh command. |
+| `gh-command`, `git-command`, `tool-timeout` | `gh`, `git`, `PT5M` | The helper programs, and the limit for one git or gh command. |
 
 The executor's `model` in `config/routes.yaml` becomes `--model`.
+
+## On Windows
+
+Starting and stopping programs works differently on Windows. The runner handles the differences
+in two classes, `Programs` and `ProcessTree`; this is what they do and what follows for you.
+
+| Difference | What the runner does |
+|---|---|
+| Windows only finds `claude` by itself when the file is `claude.exe`. Tools installed with npm are `claude.cmd`. | It walks the PATH itself and tries `.exe`, `.cmd` and `.bat`, in that order. |
+| A Windows program gets one command-line string and splits it itself. Java joins arguments without escaping quotes, so a task title like `say "a b" now` would arrive as two arguments. | It quotes every argument by the rules Windows programs split by, so git and gh get titles and prompts exactly as written. |
+| A `.cmd` or `.bat` file is run by `cmd.exe`, which reads `& \| % " < > ^` and line breaks as syntax. | It refuses to pass an argument containing one of those to a batch file; the run fails with a message that says so. Task text can never become a command. |
+| Variable names ignore case, and the search path is really called `Path`. | `env-passthrough` matches names without regard to case. |
+| A process cannot be frozen before it is killed, and "ask to stop" is already a kill. | It kills the tree, then sweeps: anything started by a killed process is killed too, until nothing new turns up. The agent gets no chance to clean up. |
+
+What follows:
+
+- `git-command` and `gh-command` should be real programs (`git.exe`, `gh.exe`), which is what their
+  installers give you. As batch files they would fail on the first title with a quote in it.
+- Claude Code installed with npm (`claude.cmd`) works as long as no setting that ends up on its
+  command line (`allowed-tools`, `extra-args`, the executor's `model`) contains one of the
+  characters above. To avoid `cmd.exe` altogether, use the native installer (`claude.exe`), or set
+  `claude-code.command` to `[node, <path to cli.js>]`.
+- Claude Code on Windows needs Git Bash. If it is not in the usual place, set
+  `CLAUDE_CODE_GIT_BASH_PATH`; it is on the `env-passthrough` list.
+
+The tests run the same fake programs on Windows as on Linux. **No real Claude Code run has been
+made on Windows yet**, so whether the sign-in is found with the `env-passthrough` variables there
+is still open.
 
 ## The command line
 

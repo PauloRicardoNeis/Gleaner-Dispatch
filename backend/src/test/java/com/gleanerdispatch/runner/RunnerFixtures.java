@@ -5,20 +5,23 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
+import org.springframework.test.context.DynamicPropertyRegistry;
+
+import com.gleanerdispatch.runner.fake.FakeClaude;
+import com.gleanerdispatch.runner.fake.FakeGh;
+import com.gleanerdispatch.runner.fake.JavaProgram;
+
 /**
  * Helpers for the runner tests: throw-away folders, a throw-away git repository, and the fake
- * {@code claude} and {@code gh} programs from src/test/resources/fake-claude. Nothing here
- * touches a real Claude sign-in or the network.
+ * {@code claude} and {@code gh} programs from {@link com.gleanerdispatch.runner.fake}. Nothing
+ * here touches a real Claude sign-in or the network.
  */
 public final class RunnerFixtures {
-
-    private static final Path SCRIPTS = Path.of("src/test/resources/fake-claude");
 
     private RunnerFixtures() {
     }
@@ -34,17 +37,26 @@ public final class RunnerFixtures {
         }
     }
 
-    /** Copies a script from the test resources into {@code dir} and makes it executable. Returns its path. */
-    public static Path installScript(Path dir, String name) {
-        try {
-            Path target = dir.resolve(name);
-            Files.copy(SCRIPTS.resolve(name), target, StandardCopyOption.REPLACE_EXISTING);
-            if (!target.toFile().setExecutable(true)) {
-                throw new IOException("Could not make " + target + " executable");
-            }
-            return target;
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+    /** The command for the fake {@code claude}. */
+    public static List<String> fakeClaude() {
+        return JavaProgram.command(FakeClaude.class);
+    }
+
+    /** The command for the fake {@code gh}, which writes the arguments it gets to {@code argumentsFile}. */
+    public static List<String> fakeGh(Path argumentsFile) {
+        return JavaProgram.command(FakeGh.class, argumentsFile.toString());
+    }
+
+    /** A command that cannot be started, for a program that is "not installed". */
+    public static List<String> missingProgram(Path dir, String name) {
+        return List.of(dir.resolve(name).toString());
+    }
+
+    /** Sets a command setting such as {@code gleaner.runner.claude-code.command}, one list item per word. */
+    public static void register(DynamicPropertyRegistry registry, String setting, List<String> command) {
+        for (int i = 0; i < command.size(); i++) {
+            String word = command.get(i);
+            registry.add(setting + "[" + i + "]", () -> word);
         }
     }
 
@@ -86,14 +98,14 @@ public final class RunnerFixtures {
     }
 
     /** Runner settings with the real defaults, except for the programs to start and a short kill grace. */
-    public static RunnerProperties properties(Path claudeBinary, String ghBinary, List<String> extraArgs) {
+    public static RunnerProperties properties(List<String> claudeCommand, List<String> ghCommand, List<String> extraArgs) {
         RunnerProperties.ClaudeCode claude = new RunnerProperties.ClaudeCode(
-                claudeBinary.toString(), "stream-json", 40, "acceptEdits",
+                claudeCommand, "stream-json", 40, "acceptEdits",
                 List.of("Read", "Edit", "Write", "Glob", "Grep", "Bash(git status *)", "Bash(git diff *)",
                         "Bash(git log *)", "Bash(git add *)", "Bash(git commit *)"),
                 "dontAsk", List.of("Read", "Glob", "Grep", "WebSearch", "WebFetch"), List.of("WebSearch", "WebFetch"),
                 extraArgs, List.of("PATH", "HOME"));
-        return new RunnerProperties(2, Duration.ofSeconds(2), "git", ghBinary, Duration.ofMinutes(2), claude);
+        return new RunnerProperties(2, Duration.ofSeconds(2), List.of("git"), ghCommand, Duration.ofMinutes(2), claude);
     }
 
     /**
