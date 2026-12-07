@@ -53,8 +53,25 @@ npm run dev:demo
 ```
 
 Serves made-up plans, tasks and runs (the scenario of the design boards) from
-`mock/demoApi.ts` inside the Vite dev server, so the dashboard can be seen without the Java
-backend or any real quota. Buttons work against that in-memory data. Never part of the built app.
+`mock/demoData.ts` inside the Vite dev server (`mock/demoApi.ts`), so the dashboard can be seen
+without the Java backend or any real quota. Buttons work against that in-memory data. Never part
+of the built app.
+
+## Component catalogue and visual tests
+
+```bash
+npm run storybook          # the catalogue at http://localhost:6006
+npm run build-storybook    # a static copy in storybook-static/
+```
+
+Storybook shows every page (frame included) and the small shared parts, on the same demo data,
+answered inside the browser (`.storybook/demoFetch.ts`), so no backend is needed. The toolbar's
+**Scheme** switches between dark (the app) and a light draft that the app does not use (see the
+comment in `src/theme/tokens.css`). Stories live in `src/stories/`.
+
+Every story is also a visual test: photographed at desktop and phone size, dark and light, and
+compared with the pictures in `visual/screenshots/`. How to run them and how to update the
+pictures: [visual/README.md](visual/README.md).
 
 ## Single-jar mode: the backend serves the dashboard
 
@@ -87,6 +104,8 @@ do not want that.
 | `npm run build` | Type-checks, then writes the static site to `dist/` |
 | `npm run preview` | Serves `dist/` on port 4173, with the same `/api` forwarding |
 | `npm run generate:api` | Regenerates the API types from the backend (see below) |
+| `npm run storybook` | The component catalogue on port 6006 (see "Component catalogue and visual tests") |
+| `npm run build-storybook` | The catalogue as static files in `storybook-static/`, which the visual tests use |
 
 ## The typed API client
 
