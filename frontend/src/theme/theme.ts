@@ -1,7 +1,8 @@
 // The Mantine theme, made from the visual system of the design spec: graphite surfaces with no
 // blue, one muted sage accent, rust only for "needs you", IBM Plex, near-square corners.
 // The same values exist as CSS variables in tokens.css for the hand-written parts.
-import { createTheme, type CSSVariablesResolver, type MantineColorsTuple } from "@mantine/core";
+import { Checkbox, createTheme, type CSSVariablesResolver, type MantineColorsTuple } from "@mantine/core";
+import { checkboxIconContrast, contrastVariables, variantColorResolver } from "./contrast";
 
 /** Sage, light to dark; index 4 (#A8C09A) is the accent itself. */
 const sage: MantineColorsTuple = [
@@ -47,8 +48,10 @@ const dark: MantineColorsTuple = [
 
 export const theme = createTheme({
   primaryColor: "sage",
-  // Dark (the app): the accent itself. Light (draft): a deeper sage that reads on a light page.
-  primaryShade: { light: 7, dark: 4 },
+  // Dark (the app): the accent itself, dark text on it. Light (draft): a deeper sage that reads on
+  // a light page, light text on it (8, not 7: on 7 neither black nor white text reaches 4.5:1).
+  // The text colour follows the scheme through contrast.ts; contrast.test.ts checks both.
+  primaryShade: { light: 8, dark: 4 },
   colors: { sage, rust, dark },
   white: "#ECEFEA",
   black: "#101211",
@@ -62,17 +65,23 @@ export const theme = createTheme({
   focusRing: "auto",
   autoContrast: true,
   luminanceThreshold: 0.45,
+  variantColorResolver,
   components: {
+    Checkbox: Checkbox.extend({ vars: (theme, props) => ({ root: { "--checkbox-icon-color": checkboxIconContrast(theme, props) } }) }),
     Button: { defaultProps: { radius: "sm" } },
     Modal: { defaultProps: { radius: "md", overlayProps: { backgroundOpacity: 0.6, blur: 2 } } },
   },
 });
 
-/** Page and panel colours that Mantine derives from the dark scale, pinned to the spec's values. */
-export const cssVariablesResolver: CSSVariablesResolver = () => ({
+/**
+ * Page and panel colours that Mantine derives from the dark scale, pinned to the spec's values,
+ * and the per-scheme text colour on each filled colour (contrast.ts).
+ */
+export const cssVariablesResolver: CSSVariablesResolver = (resolved) => ({
   variables: {},
   // The light draft (see tokens.css); the app itself is dark only.
   light: {
+    ...contrastVariables(resolved, "light"),
     "--mantine-color-body": "#F3F4F1",
     "--mantine-color-text": "#161917",
     "--mantine-color-dimmed": "#545B55",
@@ -82,6 +91,7 @@ export const cssVariablesResolver: CSSVariablesResolver = () => ({
     "--mantine-color-placeholder": "#858C86",
   },
   dark: {
+    ...contrastVariables(resolved, "dark"),
     "--mantine-color-body": "#101211",
     "--mantine-color-text": "#ECEFEA",
     "--mantine-color-dimmed": "#A2A9A2",
