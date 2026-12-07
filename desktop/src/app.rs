@@ -20,6 +20,7 @@ use tauri_plugin_window_state::StateFlags;
 
 use crate::api::Api;
 use crate::args::Args;
+use crate::folders::{self, Which};
 use crate::follower::Follower;
 use crate::home::{self, Home, HomeEnv};
 use crate::navigation::{self, Decision, ShellAction};
@@ -80,16 +81,6 @@ impl Shell {
             let paused = *self.paused.lock().unwrap();
             tray.show(&tray::labels(&self.phase(), paused));
         }
-    }
-
-    /// The folders of the backend shown now: an attached one's own, otherwise this app's home.
-    fn folders(&self) -> (PathBuf, PathBuf) {
-        if let Phase::Attached { info, .. } = self.phase() {
-            if let (Some(config), Some(data)) = (info.config_dir, info.data_dir) {
-                return (config, data.join("logs"));
-            }
-        }
-        (self.home.config_dir.clone(), self.home.logs_dir())
     }
 }
 
@@ -332,7 +323,7 @@ fn allow_navigation(app: &AppHandle, url: &Url) -> bool {
             false
         }
         Decision::Action(ShellAction::OpenLogFolder) => {
-            open_folder(app, &shell.folders().1);
+            open_folder(app, Which::Logs);
             false
         }
         Decision::OpenOutside => {
@@ -352,14 +343,37 @@ fn open_outside(app: &AppHandle, url: &Url) {
     }
 }
 
-fn open_folder(app: &AppHandle, folder: &std::path::Path) {
-    let _ = std::fs::create_dir_all(folder);
-    if let Err(e) = app
-        .opener()
-        .open_path(folder.to_string_lossy(), None::<&str>)
-    {
-        log::warn!("could not open {}: {e}", folder.display());
+/// Opens one of the app's own folders in the system's file manager, or says why not (see
+/// folders.rs for which folder, and why never one that the copy shown merely names).
+fn open_folder(app: &AppHandle, which: Which) {
+    let shell = app.state::<Shell>();
+    let attached = match shell.phase() {
+        Phase::Attached { info, .. } => Some(info),
+        _ => None,
+    };
+    let opened = folders::choose(&shell.home, which, attached.as_ref()).and_then(|folder| {
+        folders::ready(&folder)?;
+        app.opener()
+            .open_path(folder.to_string_lossy(), None::<&str>)
+            .map_err(|e| folders::NotOpened::Unusable {
+                folder,
+                why: e.to_string(),
+            })
+    });
+    if let Err(not_opened) = opened {
+        log::warn!("a folder was not opened: {not_opened:?}");
+        say(app, "Folder not opened", &not_opened.message());
     }
+}
+
+/// Shows a message without waiting for it to be closed, so it can be called from the main
+/// thread (the tray's menu, a navigation), where waiting would freeze the app.
+fn say(app: &AppHandle, title: &str, message: &str) {
+    let mut dialog = app.dialog().message(message).title(title);
+    if let Some(window) = app.get_webview_window(WINDOW) {
+        dialog = dialog.parent(&window);
+    }
+    dialog.show(|_| {});
 }
 
 /// Serves the start-up page (and nothing else) on the shell's own scheme.
@@ -391,8 +405,8 @@ fn on_tray_menu(app: &AppHandle, id: &str) {
             let app = app.clone();
             std::thread::spawn(move || toggle_pause(&app));
         }
-        tray::ids::LOGS => open_folder(app, &shell.folders().1),
-        tray::ids::CONFIG => open_folder(app, &shell.folders().0),
+        tray::ids::LOGS => open_folder(app, Which::Logs),
+        tray::ids::CONFIG => open_folder(app, Which::Config),
         tray::ids::QUIT => request_quit(app.clone()),
         tray::ids::SIGN_IN => toggle_sign_in(app),
         tray::ids::UPDATES if shell.updates => {

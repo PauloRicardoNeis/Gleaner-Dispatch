@@ -10,6 +10,7 @@ mod app;
 pub mod args;
 pub mod backend;
 pub mod desktop_log;
+pub mod folders;
 pub mod follower;
 pub mod home;
 pub mod logfile;
