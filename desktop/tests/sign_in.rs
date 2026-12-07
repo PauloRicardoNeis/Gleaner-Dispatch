@@ -61,6 +61,10 @@ fn registers_and_removes_the_entry_with_a_path_that_has_spaces_and_accents() {
         .join("Programas do João")
         .join("Gleaner Dispatch")
         .join("gleaner-dispatch");
+    // macOS refuses to register a program that does not exist; a real home has ~/Library.
+    std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+    std::fs::write(&program, b"").unwrap();
+    std::fs::create_dir_all(home.path().join("Library")).unwrap();
     let sign_in = SignIn::new(&name, &program).unwrap();
     let _cleanup = Cleanup(&sign_in);
 
