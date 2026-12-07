@@ -1,0 +1,8 @@
+{
+  "buckets": [
+    { "remainingAmount": "820", "remainingFraction": 0.82, "resetTime": "2026-12-01T00:00:00Z", "tokenType": "REQUESTS", "modelId": "gemini-2.5-pro" },
+    { "remainingAmount": "1450", "remainingFraction": 0.97, "resetTime": "2026-12-01T00:00:00Z", "tokenType": "REQUESTS", "modelId": "gemini-2.5-flash" },
+    { "remainingFraction": 0.6, "resetTime": "2026-12-01T00:00:00Z", "tokenType": "TOKENS", "modelId": "gemini-2.5-pro" },
+    { "remainingAmount": "0", "tokenType": "REQUESTS", "modelId": "gemini-unknown-without-fraction" }
+  ]
+}
