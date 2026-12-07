@@ -1,4 +1,5 @@
-// ESLint configuration: the standard set from the Vite React + TypeScript template.
+// ESLint configuration: the standard set from the Vite React + TypeScript template, plus one
+// project rule (page keys go through usePageKeys).
 import js from "@eslint/js";
 import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
@@ -17,6 +18,25 @@ export default defineConfig([
       reactRefresh.configs.vite,
     ],
     languageOptions: { ecmaVersion: 2022, globals: globals.browser },
+  },
+  {
+    // Page keys go through usePageKeys, which keeps them quiet while a dialog is open.
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/components/frame/usePageKeys.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@mantine/hooks",
+              importNames: ["useHotkeys"],
+              message: "Use usePageKeys from components/frame/usePageKeys: it ignores keys while a dialog is open.",
+            },
+          ],
+        },
+      ],
+    },
   },
   {
     files: ["scripts/**/*.mjs"],

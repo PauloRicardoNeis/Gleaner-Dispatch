@@ -18,7 +18,9 @@ under the selected row.
 
 Keys: ⌘K search, G then T/P/B/R/S go to a page, R record a reading, P pause or resume. On the
 working pages J/K move, and the status bar lists the page's own keys (A approve, E edit, N new task,
-G group, S stop a run, / filter).
+G group, S stop a run, / filter). No key acts on the page while a dialog is open over it: pages
+register their keys with `usePageKeys` (`src/components/frame/usePageKeys.ts`), never with
+Mantine's `useHotkeys` directly, and ESLint enforces that.
 
 There are two ways to run it:
 
@@ -52,8 +54,8 @@ http://localhost:8080, so there is nothing to configure. If the backend runs on 
 npm run dev:demo
 ```
 
-Serves made-up plans, tasks and runs (the scenario of the design boards) from
-`mock/demoApi.ts` inside the Vite dev server, so the dashboard can be seen without the Java
+Serves made-up plans, tasks and runs (the scenario of the design boards, `mock/demoBackend.ts`)
+from `mock/demoApi.ts` inside the Vite dev server, so the dashboard can be seen without the Java
 backend or any real quota. Buttons work against that in-memory data. Never part of the built app.
 
 ## Single-jar mode: the backend serves the dashboard
@@ -83,7 +85,7 @@ do not want that.
 | `npm run dev` | Dev server with live reload on port 5173 |
 | `npm run typecheck` | Compiles the TypeScript without producing files (like `javac` with no output) |
 | `npm run lint` | ESLint, the standard Vite React + TypeScript rules |
-| `npm test` | Unit tests (Vitest) for the pure helpers in `src/lib` |
+| `npm test` | Unit tests (Vitest): the pure helpers in `src/lib` in Node, and component tests (`*.test.tsx`) in jsdom against the demo data |
 | `npm run build` | Type-checks, then writes the static site to `dist/` |
 | `npm run preview` | Serves `dist/` on port 4173, with the same `/api` forwarding |
 | `npm run generate:api` | Regenerates the API types from the backend (see below) |
@@ -130,6 +132,7 @@ frontend/
    ├─ components/frame/    top bar, command search, record-a-reading form, global keys
    ├─ components/ui/       page bar, panes, status bar, filters, inspector, dot, meter, stat tile
    ├─ pages/               one file per page, its parts and CSS in a folder of the same name
+   ├─ test/                setup of the component tests; renders the app on the demo data
    └─ lib/                 pure helpers and their tests; model.ts turns the API's data into
                            what the pages show (ripe quota per plan, each task's lane and plan)
 ```

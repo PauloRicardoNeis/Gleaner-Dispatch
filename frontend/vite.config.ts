@@ -20,6 +20,7 @@ export default defineConfig(({ mode }) => {
     // One JavaScript file of about 0.7 MB (mostly the chart library) is fine for an app served from
     // localhost, so the default 500 kB warning is raised instead of splitting the bundle.
     build: { outDir: "dist", chunkSizeWarningLimit: 1000 },
-    test: { environment: "node", include: ["src/**/*.test.ts"] },
+    // Helpers are tested in Node; component tests (*.test.tsx) ask for jsdom on their first line.
+    test: { environment: "node", include: ["src/**/*.test.{ts,tsx}"], setupFiles: ["src/test/setup.ts"] },
   };
 });

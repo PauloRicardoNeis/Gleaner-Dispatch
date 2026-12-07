@@ -5,12 +5,12 @@
 //
 // Keys: J/K move, A approve, E edit, N new task, G group by plan or status, / filter, Esc close.
 import { Button, SegmentedControl, TextInput } from "@mantine/core";
-import { useHotkeys } from "@mantine/hooks";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useTaskAction } from "../api/queries";
 import { useModel } from "../api/useModel";
 import { G_ALONE_EVENT } from "../components/frame/actions";
+import { usePageKeys } from "../components/frame/usePageKeys";
 import { Kbd, Meter, Notice, StatusDot } from "../components/ui/parts";
 import { FilterChips, FilterGroup, PageBar, Panes, StatusBar, type FilterOption } from "../components/ui/panes";
 import { backlogGroups, FILTER_LANES, matches, type BacklogFilters, type BacklogGroup, type GroupBy, type LaneFilter } from "../lib/backlog";
@@ -78,7 +78,7 @@ export function BacklogPage() {
     select(next.id);
     document.getElementById(`task-row-${next.id}`)?.scrollIntoView({ block: "nearest" });
   };
-  useHotkeys([
+  usePageKeys([
     ["j", () => move(1)],
     ["k", () => move(-1)],
     ["ArrowDown", () => move(1)],

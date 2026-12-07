@@ -3,12 +3,12 @@
 // and the readings; right, the sum behind the ripe number, the dispatch rules and the planned work.
 // On a phone: plan chips, figures, chart, the sum, then the readings.
 import { Button, SegmentedControl } from "@mantine/core";
-import { useHotkeys } from "@mantine/hooks";
 import { useSearchParams } from "react-router";
 import { usePauseChange } from "../api/dispatchQueries";
 import { useSamples, useWindows } from "../api/queries";
 import { useModel } from "../api/useModel";
 import { useAppActions } from "../components/frame/actions";
+import { usePageKeys } from "../components/frame/usePageKeys";
 import { Kbd, Meter, Notice, StatTile, StatusDot } from "../components/ui/parts";
 import {
   FilterChips,
@@ -53,7 +53,7 @@ export function PlansPage() {
     const index = plans.findIndex((candidate) => candidate.id === plan.id);
     select(plans[(index + step + plans.length) % plans.length]!.id);
   };
-  useHotkeys([
+  usePageKeys([
     ["j", () => move(1)],
     ["k", () => move(-1)],
   ]);

@@ -3,13 +3,13 @@
 // cost against the estimate, steps and live output. On a phone: chips, a list, details under
 // the selected row. Keys: J/K move, Enter opens the full run, S stops a running run, / filter.
 import { TextInput } from "@mantine/core";
-import { useHotkeys } from "@mantine/hooks";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import type { Run } from "../api/client";
 import { useCancelRun } from "../api/dispatchQueries";
 import { useModel } from "../api/useModel";
 import { markRunsSeen } from "../components/frame/runsSeen";
+import { usePageKeys } from "../components/frame/usePageKeys";
 import { Kbd, Notice, StatusDot } from "../components/ui/parts";
 import { FilterChips, FilterGroup, PageBar, Panes, StatusBar, type FilterOption } from "../components/ui/panes";
 import { formatPercent } from "../lib/labels";
@@ -70,7 +70,7 @@ export function RunsPage() {
     select(next.id ?? null);
     document.getElementById(`run-row-${next.id}`)?.scrollIntoView({ block: "nearest" });
   };
-  useHotkeys([
+  usePageKeys([
     ["j", () => move(1)],
     ["k", () => move(-1)],
     ["ArrowDown", () => move(1)],
