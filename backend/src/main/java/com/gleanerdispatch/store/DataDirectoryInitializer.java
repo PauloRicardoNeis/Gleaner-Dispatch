@@ -17,7 +17,7 @@ public class DataDirectoryInitializer implements ApplicationListener<Application
 
     @Override
     public void onApplicationEvent(ApplicationEnvironmentPreparedEvent event) {
-        String dataDir = event.getEnvironment().getProperty("gleaner.data-dir", "../data");
+        String dataDir = event.getEnvironment().getRequiredProperty("gleaner.data-dir");
         try {
             Files.createDirectories(Path.of(dataDir));
         } catch (IOException e) {
