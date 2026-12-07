@@ -5,6 +5,12 @@
 //! system's per-user app data folder. On the first start it gets a copy of the default
 //! `config/` that ships with the app. Files that are already there are never overwritten: they
 //! are the owner's own settings.
+//!
+//! The first-start copy is safe against being cut short (a crash, a power cut, a full disk).
+//! Each file is first written under a scratch folder inside the config folder and only then put
+//! in its place in one step, so a file in the config folder is always whole. And the scratch
+//! folder itself is the sign that a copy is under way: it is created before the first file and
+//! removed after the last, so the next start sees an unfinished copy and finishes it.
 
 use std::ffi::OsString;
 use std::fs;
@@ -100,24 +106,33 @@ pub struct Prepared {
 /// yet (the first start), copies the default config into it.
 ///
 /// A config folder that already has a `plans.yaml` is left completely alone, even when files
-/// of the default config are missing from it: the owner may have deleted them on purpose. When
-/// the folder exists without `plans.yaml`, only the missing files are added. Every copy is made
-/// with "create, but only if new", so a file the owner has is never overwritten, even one that
-/// appears while this runs.
+/// of the default config are missing from it: the owner may have deleted them on purpose. The
+/// one exception is a first-start copy that was cut short, which is finished first. When the
+/// folder exists without `plans.yaml`, only the missing files are added. A file the owner has
+/// is never overwritten, even one that appears while this runs.
 pub fn prepare(home: &Home, default_config: &Path) -> io::Result<Prepared> {
     fs::create_dir_all(&home.root)?;
     fs::create_dir_all(home.logs_dir())?;
     let mut prepared = Prepared::default();
-    if home.config_dir.join("plans.yaml").is_file() {
+    let scratch = home.config_dir.join(COPY_IN_PROGRESS);
+    let unfinished = scratch.is_dir();
+    if !unfinished && home.config_dir.join("plans.yaml").is_file() {
         return Ok(prepared);
     }
-    fs::create_dir_all(&home.config_dir)?;
+    // Emptied first: what an earlier, interrupted copy left in it may be half a file.
+    if unfinished {
+        fs::remove_dir_all(&scratch)?;
+    }
+    fs::create_dir_all(&scratch)?;
     copy_missing(
         default_config,
         &home.config_dir,
         Path::new(""),
+        &scratch,
         &mut prepared.copied,
     )?;
+    // Last: from here on the copy counts as done.
+    fs::remove_dir_all(&scratch)?;
     Ok(prepared)
 }
 
@@ -125,6 +140,7 @@ fn copy_missing(
     from: &Path,
     to: &Path,
     relative: &Path,
+    scratch: &Path,
     copied: &mut Vec<PathBuf>,
 ) -> io::Result<()> {
     let mut entries: Vec<_> = fs::read_dir(from)?.collect::<Result<_, _>>()?;
@@ -136,8 +152,8 @@ fn copy_missing(
         let kind = entry.file_type()?;
         if kind.is_dir() {
             fs::create_dir_all(&target)?;
-            copy_missing(&source, &target, &relative.join(&name), copied)?;
-        } else if kind.is_file() && copy_if_new(&source, &target)? {
+            copy_missing(&source, &target, &relative.join(&name), scratch, copied)?;
+        } else if kind.is_file() && copy_if_new(&source, &target, scratch)? {
             copied.push(relative.join(&name));
         }
         // Links and anything else in the default config are not copied: it has none.
@@ -145,25 +161,35 @@ fn copy_missing(
     Ok(())
 }
 
-/// Copies one file unless the target exists. Returns true when it copied.
-fn copy_if_new(source: &Path, target: &Path) -> io::Result<bool> {
-    let mut out = match fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(target)
-    {
-        Ok(file) => file,
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Ok(false),
-        Err(e) => return Err(e),
-    };
-    let mut input = fs::File::open(source)?;
-    if let Err(e) = io::copy(&mut input, &mut out).and_then(|_| out.sync_all()) {
-        // Leave no half-written file behind: it would block the next attempt.
-        drop(out);
-        let _ = fs::remove_file(target);
-        return Err(e);
+/// Copies one file unless the target exists. Returns true when it copied. The target is never
+/// seen half-written: the copy is made in `scratch` (a folder on the same disk) and then put in
+/// place in one step that does not replace a file that is there.
+fn copy_if_new(source: &Path, target: &Path, scratch: &Path) -> io::Result<bool> {
+    if target.symlink_metadata().is_ok() {
+        return Ok(false);
     }
-    Ok(true)
+    let whole = scratch.join("file");
+    let mut out = fs::File::create(&whole)?;
+    io::copy(&mut fs::File::open(source)?, &mut out)?;
+    out.sync_all()?;
+    drop(out);
+    let placed = place_if_new(&whole, target);
+    let _ = fs::remove_file(&whole);
+    placed
+}
+
+/// Gives the finished file `whole` the name `target`, unless something has that name already.
+fn place_if_new(whole: &Path, target: &Path) -> io::Result<bool> {
+    // A second name for the same file: the one step that fails rather than replace.
+    match fs::hard_link(whole, target) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(false),
+        // A disk without hard links (FAT, some network shares): renaming would replace, so look
+        // first. Between the look and the rename an owner's file could still appear; on such a
+        // disk that cannot be ruled out.
+        Err(_) if target.symlink_metadata().is_ok() => Ok(false),
+        Err(_) => fs::rename(whole, target).map(|()| true),
+    }
 }
 
 #[cfg(test)]
@@ -311,6 +337,65 @@ mod tests {
             fs::read_to_string(home.config_dir.join("routes.yaml")).unwrap(),
             "routes: mine\n"
         );
+    }
+
+    /// The app was killed after plans.yaml was in place but before the rest: the scratch folder
+    /// is still there, so the next start finishes the copy instead of taking it for done.
+    #[test]
+    fn a_first_start_copy_that_was_cut_short_is_finished_on_the_next_start() {
+        let tmp = tempfile::tempdir().unwrap();
+        let defaults = default_config(tmp.path());
+        let home = home_in(&tmp.path().join("app data"));
+        let scratch = home.config_dir.join(COPY_IN_PROGRESS);
+        fs::create_dir_all(&scratch).unwrap();
+        fs::write(home.config_dir.join("plans.yaml"), "plans: default\n").unwrap();
+        fs::write(scratch.join("file"), "rout").unwrap(); // half of the next file
+
+        let prepared = prepare(&home, &defaults).unwrap();
+
+        assert_eq!(
+            prepared.copied,
+            vec![
+                PathBuf::from("routes.yaml"),
+                Path::new("tasks").join("examples").join("review.yaml"),
+            ]
+        );
+        assert_eq!(
+            fs::read_to_string(home.config_dir.join("routes.yaml")).unwrap(),
+            "routes: default\n"
+        );
+        assert!(!scratch.exists(), "the copy counts as done");
+        // And from then on the config is the owner's: nothing is added again.
+        fs::remove_file(home.config_dir.join("routes.yaml")).unwrap();
+        assert!(prepare(&home, &defaults).unwrap().copied.is_empty());
+        assert!(!home.config_dir.join("routes.yaml").exists());
+    }
+
+    /// A copy that fails part-way leaves the sign that it is unfinished, and only whole files.
+    #[test]
+    fn a_copy_that_fails_leaves_no_half_file_and_is_taken_up_again() {
+        let tmp = tempfile::tempdir().unwrap();
+        let defaults = default_config(tmp.path());
+        let home = home_in(&tmp.path().join("app data"));
+        // Something in the way of the tasks folder makes the copy fail after the two files.
+        fs::create_dir_all(&home.config_dir).unwrap();
+        fs::write(home.config_dir.join("tasks"), "not a folder").unwrap();
+
+        assert!(prepare(&home, &defaults).is_err());
+
+        assert!(home.config_dir.join(COPY_IN_PROGRESS).is_dir());
+        assert_eq!(
+            fs::read_to_string(home.config_dir.join("plans.yaml")).unwrap(),
+            "plans: default\n"
+        );
+        // The owner clears the way; the next start finishes.
+        fs::remove_file(home.config_dir.join("tasks")).unwrap();
+        let prepared = prepare(&home, &defaults).unwrap();
+        assert_eq!(
+            prepared.copied,
+            vec![Path::new("tasks").join("examples").join("review.yaml")]
+        );
+        assert!(!home.config_dir.join(COPY_IN_PROGRESS).exists());
     }
 
     #[test]
