@@ -2,7 +2,7 @@
 // PATCH /api/tasks/{id} body (an edit). Run with `npm test`.
 import { describe, expect, it } from "vitest";
 import type { Task } from "../api/client";
-import { EMPTY_TASK_FORM, everyText, taskToFormValues, toTaskChanges, toTaskRequest } from "./taskForm";
+import { EMPTY_TASK_FORM, everyText, taskToFormValues, toTaskChanges, toTaskRequest, withKind } from "./taskForm";
 import type { TaskFormValues } from "./taskForm";
 
 const CODE_TASK: TaskFormValues = {
@@ -72,6 +72,25 @@ describe("toTaskRequest", () => {
     expect(toTaskRequest({ ...CODE_TASK, prompt: "" }).error).toContain("prompt");
     expect(toTaskRequest({ ...CODE_TASK, repo: "" }).error).toContain("repository");
     expect(toTaskRequest({ ...CODE_TASK, tier: "evergreen", every: "weekly" }).error).toContain("Every must be");
+  });
+
+  it("refuses a rank that is not a whole number instead of dropping it", () => {
+    expect(toTaskRequest({ ...CODE_TASK, rank: "1o" }).error).toBe("Give the rank as a number.");
+    expect(toTaskRequest({ ...CODE_TASK, rank: "2.5" }).error).toBe("Give the rank as a number.");
+    expect(toTaskRequest({ ...CODE_TASK, rank: " 7 " }).request?.rank).toBe(7);
+  });
+});
+
+describe("withKind", () => {
+  it("gives a task that becomes a code task a delivery the control can show", () => {
+    const chat: TaskFormValues = { ...CODE_TASK, kind: "chat", delivery: "file" };
+    expect(withKind(chat, "code").delivery).toBe("branch");
+    expect(withKind({ ...chat, delivery: "" }, "code").delivery).toBe("branch");
+    expect(withKind({ ...CODE_TASK, delivery: "commit" }, "code").delivery).toBe("commit");
+  });
+
+  it("clears a code delivery when the task stops being a code task", () => {
+    expect(withKind({ ...CODE_TASK, delivery: "pull_request" }, "asset")).toMatchObject({ kind: "asset", delivery: "" });
   });
 });
 
@@ -155,6 +174,26 @@ describe("toTaskChanges", () => {
 
   it("drops the workspace and delivery of a task that stops being a code task", () => {
     expect(toTaskChanges({ ...form, kind: "chat" }, STORED).changes).toEqual({ kind: "chat", workspace: null, delivery: null });
+    expect(toTaskChanges(withKind(form, "asset"), STORED).changes).toEqual({ kind: "asset", workspace: null, delivery: null });
+  });
+
+  it("sends a code delivery for a chat task that becomes a code task", () => {
+    const chat: Task = { ...STORED, kind: "CHAT", workspace: undefined, delivery: "FILE" };
+    const form = withKind({ ...taskToFormValues(chat), repo: "~/code/my-app" }, "code");
+    expect(toTaskChanges(form, chat).changes).toEqual({
+      kind: "code",
+      workspace: { repo: "~/code/my-app", baseBranch: null },
+      delivery: "branch",
+    });
+    // Even a form that still holds "file" never sends it for a code task: the backend picks its default.
+    expect(toTaskChanges({ ...form, delivery: "file" }, chat).changes).toEqual({
+      kind: "code",
+      workspace: { repo: "~/code/my-app", baseBranch: null },
+    });
+  });
+
+  it("refuses a rank that is not a number instead of resetting it", () => {
+    expect(toTaskChanges({ ...form, rank: "1o" }, STORED).error).toBe("Give the rank as a number.");
   });
 
   it("drops every when a template stops being evergreen", () => {

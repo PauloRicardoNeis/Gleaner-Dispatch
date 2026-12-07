@@ -53,6 +53,22 @@ export const CODE_DELIVERIES: readonly { value: string; label: string }[] = [
   { value: "cloud_agent", label: "Cloud agent" },
 ];
 
+/**
+ * The form after the kind is changed. A delivery that does not fit the new kind is replaced:
+ * a code task gets "branch" (what the backend picks when none is given), a chat or asset
+ * task gets none, so the backend uses "file". So the form never holds a delivery the backend
+ * refuses, and the delivery control always shows a choice.
+ */
+export function withKind(values: TaskFormValues, kind: TaskFormValues["kind"]): TaskFormValues {
+  return { ...values, kind, delivery: kind === "code" ? (codeDeliveryOf(values.delivery) ?? "branch") : "" };
+}
+
+/** The delivery if it is one a code task can have, else undefined (the backend's default). */
+export function codeDeliveryOf(delivery: string): string | undefined {
+  const text = optionalText(delivery);
+  return CODE_DELIVERIES.some((choice) => choice.value === text) ? text : undefined;
+}
+
 /** Either the request to send, or the first problem found in the form. */
 export type TaskFormResult = { request: TaskRequest; error?: undefined } | { request?: undefined; error: string };
 
@@ -70,6 +86,9 @@ export function toTaskRequest(values: TaskFormValues): TaskFormResult {
   }
   if (values.kind === "code" && repo === "") {
     return { error: "A code task needs the repository it works in." };
+  }
+  if (values.rank.trim() !== "" && !/^-?\d+$/.test(values.rank.trim())) {
+    return { error: "Give the rank as a number." };
   }
   if (every !== "" && !/^\d+[mhdw]$/.test(every)) {
     return { error: "Every must be a number and a unit (m, h, d or w), for example 12h or 7d." };
@@ -91,7 +110,7 @@ export function toTaskRequest(values: TaskFormValues): TaskFormResult {
   }
   if (values.kind === "code") {
     request.workspace = { repo, baseBranch: optionalText(values.baseBranch) };
-    request.delivery = optionalText(values.delivery);
+    request.delivery = codeDeliveryOf(values.delivery);
   }
   const costPercent = optionalNumber(values.costPercent);
   const maxMinutes = optionalNumber(values.maxMinutes);
@@ -167,7 +186,7 @@ function editableFields(values: TaskFormValues): EditableFields {
     tier: values.tier,
     rank: optionalNumber(values.rank) ?? null,
     workspace: code ? { repo: values.repo.trim(), baseBranch: optionalText(values.baseBranch) ?? null } : null,
-    delivery: code ? (optionalText(values.delivery) ?? null) : null,
+    delivery: code ? (codeDeliveryOf(values.delivery) ?? null) : null,
     estimate: { costPercent: optionalNumber(values.costPercent) ?? null, maxMinutes: optionalNumber(values.maxMinutes) ?? null },
     routeId: optionalText(values.routeId) ?? null,
     // A bare date means 00:00 UTC that day, as in the YAML files.

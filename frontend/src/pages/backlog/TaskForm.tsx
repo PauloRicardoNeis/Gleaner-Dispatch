@@ -12,7 +12,7 @@ import { Kbd, Meter } from "../../components/ui/parts";
 import { InspectorSection, KV } from "../../components/ui/panes";
 import { formatPercent } from "../../lib/labels";
 import { defaultRouteId, type TaskView } from "../../lib/model";
-import { CODE_DELIVERIES, EMPTY_TASK_FORM, taskToFormValues, toTaskChanges, toTaskRequest, type TaskFormValues } from "../../lib/taskForm";
+import { CODE_DELIVERIES, codeDeliveryOf, EMPTY_TASK_FORM, taskToFormValues, toTaskChanges, toTaskRequest, withKind, type TaskFormValues } from "../../lib/taskForm";
 
 /** The backend's default cost of one run (gleaner.backlog.default-cost-percent). */
 const DEFAULT_COST = 5;
@@ -111,7 +111,7 @@ export function TaskForm({
               fullWidth
               disabled={ro}
               value={values.kind}
-              onChange={(value) => set("kind", value as TaskFormValues["kind"])}
+              onChange={(value) => setValues((current) => withKind(current, value as TaskFormValues["kind"]))}
               data={[
                 { value: "code", label: "Code" },
                 { value: "chat", label: "Chat" },
@@ -210,7 +210,7 @@ export function TaskForm({
                 <SegmentedControl
                   fullWidth
                   disabled={ro}
-                  value={values.delivery || "branch"}
+                  value={codeDeliveryOf(values.delivery) ?? "branch"}
                   onChange={(value) => set("delivery", value)}
                   data={[...CODE_DELIVERIES]}
                 />
@@ -223,7 +223,14 @@ export function TaskForm({
           )}
           <div className="g-cap">Limits, optional</div>
           <Group gap="sm" grow>
-            <TextInput label="Rank" placeholder="100" value={values.rank} readOnly={ro} onChange={(event) => set("rank", event.currentTarget.value)} />
+            <TextInput
+              label="Rank"
+              placeholder="100"
+              value={values.rank}
+              readOnly={ro}
+              error={error === "Give the rank as a number." ? error : undefined}
+              onChange={(event) => set("rank", event.currentTarget.value)}
+            />
             <NumberInput label="Cost %" placeholder={String(DEFAULT_COST)} readOnly={ro} min={0} max={100} value={values.costPercent} onChange={(value) => set("costPercent", String(value))} />
             <NumberInput label="Max minutes" placeholder="30" readOnly={ro} min={1} value={values.maxMinutes} onChange={(value) => set("maxMinutes", String(value))} />
           </Group>
@@ -257,7 +264,7 @@ export function TaskForm({
       </InspectorSection>
 
       <InspectorSection>
-        {error != null && error !== "Give the task a title." && (
+        {error != null && error !== "Give the task a title." && error !== "Give the rank as a number." && (
           <Text size="sm" c="rust" mb={10} role="alert">
             {error}
           </Text>
