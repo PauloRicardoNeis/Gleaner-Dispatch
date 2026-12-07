@@ -244,7 +244,15 @@ fn a_backend_that_already_ended_is_reported_so() {
     // End it from outside, as a crash would.
     kill_pid(pid);
     wait_until_gone(pid, "the backend");
-    assert!(backend.has_exited());
+    // On Windows a process can report its exit code a moment before it counts as ended.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !backend.has_exited() {
+        assert!(
+            Instant::now() < deadline,
+            "the backend never counted as ended"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
     assert_eq!(backend.stop(Duration::from_secs(1)), Stopped::AlreadyGone);
     // Its agent was in the same group or job, so it went with the stop.
     wait_until_gone(agent, "its agent");
