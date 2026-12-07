@@ -52,6 +52,18 @@ public class CollectorsConfiguration {
         return new ProviderCollector("codex", "openai", sources, plans, windows, events, clock);
     }
 
+    /** Gemini: the Code Assist quota call that Gemini CLI makes, with Gemini CLI's sign-in. */
+    @Bean
+    @ConditionalOnProperty(name = "gleaner.collectors.gemini.enabled", havingValue = "true")
+    ProviderCollector geminiCollector(CollectorsProperties properties, PlanRepository plans,
+            UsageWindowRepository windows, EventRepository events, Clock clock) {
+        CollectorsProperties.Gemini config = properties.gemini();
+        GeminiCredentials credentials = new GeminiCredentials(expandHome(config.credentialsFile()));
+        List<UsageSource> sources = List.of(new GeminiQuotaSource(config.baseUrl(), credentials, config.project(),
+                System::getenv, config.userAgent(), config.timeout(), clock));
+        return new ProviderCollector("gemini", "google", sources, plans, windows, events, clock);
+    }
+
     /** Turns {@code ~/x} into {@code /home/you/x}; Java does not do this by itself. */
     static Path expandHome(String path) {
         if (path.equals("~") || path.startsWith("~/") || path.startsWith("~\\")) {

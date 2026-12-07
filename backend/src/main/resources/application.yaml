@@ -53,6 +53,16 @@ gleaner:
       # Fallback: read the newest rate limits from the session logs, if they are fresh enough.
       logs-enabled: true
       logs-max-age: PT30M
+    gemini:
+      enabled: true
+      # POST <base-url>/v1internal:retrieveUserQuota (unofficial; the call Gemini CLI makes for its quota).
+      base-url: https://cloudcode-pa.googleapis.com
+      # Where Gemini CLI keeps its Google sign-in. "~" is your home folder.
+      credentials-file: ~/.gemini/oauth_creds.json
+      # Your Code Assist project id. Empty = GOOGLE_CLOUD_PROJECT, else the one Google set up for you.
+      project: ""
+      user-agent: gleaner-dispatch
+      timeout: PT20S
   forecast:
     # Time zone for the hour-of-week burn baseline (e.g. America/Sao_Paulo). Empty = this computer's zone.
     zone: ""

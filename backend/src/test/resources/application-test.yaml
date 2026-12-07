@@ -14,6 +14,8 @@ gleaner:
       enabled: false
     codex:
       enabled: false
+    gemini:
+      enabled: false
   runner:
     # Tests never start the real Codex, which would spend quota: for them it is "not installed".
     # A test that runs a task on Codex points this at the fake from runner/fake.
