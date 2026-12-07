@@ -536,8 +536,9 @@ class LiveDispatchRunsTest {
         Run secondRun = awaitEnd(runs.start(after, executor("claude-code-local")).id());
 
         assertThat(secondRun.status()).isEqualTo(RunStatus.SUCCEEDED);
+        // As above, the run is recorded as ended before its answer is read, so wait for both skips.
+        await().atMost(PATIENCE).untilAsserted(() -> assertThat(eventsOfType("spawn_skipped")).hasSize(2));
         assertThat(backlog.tasks(null, null).stream().filter(task -> "find-work".equals(task.parentTaskId()))).hasSize(2);
-        assertThat(eventsOfType("spawn_skipped")).hasSize(2);
         assertThat(eventsOfType("task_spawned")).hasSize(2);
     }
 
