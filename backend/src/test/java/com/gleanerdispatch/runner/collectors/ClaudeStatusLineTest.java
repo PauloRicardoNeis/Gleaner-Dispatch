@@ -9,6 +9,9 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
 
@@ -110,6 +113,104 @@ class ClaudeStatusLineTest {
     void aPercentageOverOneHundredIsKeptAsOneHundred() {
         assertThat(statusLine.acceptText("{\"rate_limits\": {\"seven_day\": {\"used_percentage\": 104.5}}}"))
                 .containsExactly(new WindowReading("seven_day", null, 100, null, NOW));
+    }
+
+    @Test
+    void aRepeatOfTheSameNumbersKeepsTheTimeTheyFirstCame() {
+        String numbers = """
+                {"session_id": "a", "rate_limits": {"five_hour": {"used_percentage": 20, "resets_at": 1796014800}}}""";
+        statusLine.acceptText(numbers);
+
+        // An idle session redraws (vim mode, permission mode): same numbers, so not a new reading.
+        clock.now = NOW.plus(Duration.ofMinutes(20));
+        assertThat(statusLine.acceptText(numbers)).extracting(WindowReading::takenAt).containsExactly(NOW);
+        clock.now = NOW.plus(Duration.ofMinutes(31));
+        assertThat(source.read()).isEmpty();
+
+        // New numbers mean a new answer came in: dated now.
+        assertThat(statusLine.acceptText(numbers.replace("20", "22")))
+                .extracting(WindowReading::takenAt).containsExactly(clock.now);
+        assertThat(source.read()).extracting(WindowReading::usedPercent).containsExactly(22.0);
+    }
+
+    @Test
+    void anIdleSessionsOldNumbersDoNotReplaceAnotherSessionsNewerOnes() {
+        String idle = """
+                {"session_id": "idle", "rate_limits": {"five_hour": {"used_percentage": 20, "resets_at": 1796014800}}}""";
+        statusLine.acceptText(idle);
+        clock.now = NOW.plus(Duration.ofMinutes(5));
+        statusLine.acceptText("""
+                {"session_id": "busy", "rate_limits": {"five_hour": {"used_percentage": 35, "resets_at": 1796014800}}}""");
+        clock.now = NOW.plus(Duration.ofMinutes(10));
+        statusLine.acceptText(idle);
+
+        assertThat(statusLine.latest().takenAt()).isEqualTo(NOW.plus(Duration.ofMinutes(5)));
+        assertThat(source.read()).extracting(WindowReading::usedPercent).containsExactly(35.0);
+    }
+
+    @Test
+    void aPostDatedLaterIsNotReplacedByOneDatedEarlierThatFinishesAfterIt() throws Exception {
+        // Post A reads the clock first and is then held up; post B comes in meanwhile. Whatever
+        // the order they finish in, the kept reading must be the later one, B.
+        CountDownLatch aReadTheClock = new CountDownLatch(1);
+        CountDownLatch bDone = new CountDownLatch(1);
+        Clock slowForA = new Clock() {
+            private final AtomicInteger calls = new AtomicInteger();
+
+            @Override
+            public Instant instant() {
+                Instant now = NOW.plusSeconds(calls.incrementAndGet());
+                if (Thread.currentThread().getName().equals("post-a")) {
+                    aReadTheClock.countDown();
+                    try {
+                        // B cannot get past A while A holds the lock; give up waiting after a moment.
+                        bDone.await(500, TimeUnit.MILLISECONDS);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                return now;
+            }
+
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+        };
+        ClaudeStatusLine shared = new ClaudeStatusLine(slowForA);
+        Thread a = new Thread(() -> shared.acceptText("""
+                {"session_id": "a", "rate_limits": {"five_hour": {"used_percentage": 10, "resets_at": 1796014800}}}"""),
+                "post-a");
+        Thread b = new Thread(() -> {
+            shared.acceptText("""
+                    {"session_id": "b", "rate_limits": {"five_hour": {"used_percentage": 15, "resets_at": 1796014800}}}""");
+            bDone.countDown();
+        }, "post-b");
+
+        a.start();
+        assertThat(aReadTheClock.await(5, TimeUnit.SECONDS)).isTrue();
+        b.start();
+        a.join(5000);
+        b.join(5000);
+
+        assertThat(shared.latest().readings()).extracting(WindowReading::usedPercent).containsExactly(15.0);
+        assertThat(shared.latest().takenAt()).isEqualTo(NOW.plusSeconds(2));
+    }
+
+    @Test
+    void aWindowWithAResetTimeThatIsNotATimeIsLeftOutAndTheOthersKept() {
+        assertThat(statusLine.acceptText("""
+                {"rate_limits": {"five_hour": {"used_percentage": 23, "resets_at": 1796014800},
+                                 "seven_day": {"used_percentage": 50, "resets_at": -9223372036854775808},
+                                 "other_a": {"used_percentage": 50, "resets_at": 1e400},
+                                 "other_b": {"used_percentage": 50, "resets_at": 123456789012345678901234567890},
+                                 "other_c": {"used_percentage": 50, "resets_at": "soon"}}}"""))
+                .containsExactly(new WindowReading("five_hour", null, 23, Instant.ofEpochSecond(1796014800), NOW));
     }
 
     @Test

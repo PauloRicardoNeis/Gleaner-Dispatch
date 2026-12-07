@@ -10,8 +10,9 @@ import com.gleanerdispatch.usage.SampleSource;
 /**
  * The Claude collector's second source: the rate limits Claude Code last sent through its
  * status line ({@link ClaudeStatusLine}). It only knows what was true after Claude Code's last
- * answer, so readings older than {@code maxAge} are not used, and the reading's time is the time
- * it arrived, not the time of the tick. A reading is stored once, however many ticks see it.
+ * answer, so readings older than {@code maxAge} are not used. A reading's time is when its
+ * session's numbers last changed (see {@link ClaudeStatusLine} for why not the time of the post),
+ * not the time of the tick, so a reading is stored once however many ticks or posts repeat it.
  */
 public class ClaudeStatusLineSource implements UsageSource {
 
@@ -45,7 +46,7 @@ public class ClaudeStatusLineSource implements UsageSource {
     public List<WindowReading> read() {
         ClaudeStatusLine.Snapshot snapshot = statusLine.latest();
         Instant now = clock.instant();
-        if (snapshot == null || snapshot.receivedAt().isBefore(now.minus(maxAge))) {
+        if (snapshot == null || snapshot.takenAt().isBefore(now.minus(maxAge))) {
             return List.of();
         }
         return snapshot.readings().stream()

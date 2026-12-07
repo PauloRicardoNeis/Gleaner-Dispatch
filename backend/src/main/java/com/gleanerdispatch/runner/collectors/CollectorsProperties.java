@@ -22,7 +22,8 @@ public record CollectorsProperties(@DefaultValue Claude claude, @DefaultValue Co
      * @param userAgent       sent as the User-Agent header
      * @param timeout         for one HTTP call
      * @param statuslineEnabled false removes the second source (rate limits from Claude Code's status line)
-     * @param statuslineMaxAge  status line readings older than this are not used
+     *                          and the endpoint the status line posts to
+     * @param statuslineMaxAge  status line readings whose numbers last changed longer ago than this are not used
      */
     public record Claude(
             @DefaultValue("true") boolean enabled,
