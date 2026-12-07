@@ -19,6 +19,7 @@ pub mod ids {
     pub const QUIT: &str = "quit";
     pub const SIGN_IN: &str = "start-at-sign-in";
     pub const UPDATES: &str = "check-for-updates";
+    pub const AUTO_UPDATES: &str = "check-for-updates-automatically";
     /// Followed by a notification kind's key: "notify-runs", "notify-review", ...
     pub const NOTIFY_PREFIX: &str = "notify-";
 
@@ -77,6 +78,8 @@ pub struct Tray<R: Runtime> {
     pause: MenuItem<R>,
     notify: Vec<(Kind, CheckMenuItem<R>)>,
     sign_in: CheckMenuItem<R>,
+    /// "Check for updates automatically"; only there when the updater is configured.
+    auto_updates: Option<CheckMenuItem<R>>,
 }
 
 impl<R: Runtime> Tray<R> {
@@ -133,6 +136,7 @@ impl<R: Runtime> Tray<R> {
                 &PredefinedMenuItem::separator(app)?,
             ],
         )?;
+        let mut auto_updates = None;
         if updates {
             // Only when an update address and key are configured (see updates.rs).
             menu.append(&MenuItem::with_id(
@@ -142,6 +146,16 @@ impl<R: Runtime> Tray<R> {
                 true,
                 None::<&str>,
             )?)?;
+            let item = CheckMenuItem::with_id(
+                app,
+                ids::AUTO_UPDATES,
+                "Check for updates automatically",
+                true,
+                settings.checks_for_updates(),
+                None::<&str>,
+            )?;
+            menu.append(&item)?;
+            auto_updates = Some(item);
         }
         menu.append(&MenuItem::with_id(
             app,
@@ -175,6 +189,7 @@ impl<R: Runtime> Tray<R> {
             pause,
             notify,
             sign_in,
+            auto_updates,
         })
     }
 
@@ -191,10 +206,13 @@ impl<R: Runtime> Tray<R> {
         let _ = self.sign_in.set_checked(on == Some(true));
     }
 
-    /// Ticks the notification items as the settings say.
+    /// Ticks the notification and automatic update items as the settings say.
     pub fn show_settings(&self, settings: &Settings) {
         for (kind, item) in &self.notify {
             let _ = item.set_checked(settings.notifies(*kind));
+        }
+        if let Some(item) = &self.auto_updates {
+            let _ = item.set_checked(settings.checks_for_updates());
         }
     }
 }
