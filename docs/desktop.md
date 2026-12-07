@@ -421,6 +421,7 @@ Linux cloud sandbox with a virtual screen; "built but never run" means exactly t
 | Backend starts on the trimmed runtime (`checkDesktopRuntime`) | run in CI | run in CI, and by me | run in CI |
 | Starting and stopping processes, crash clean-up with fake programs (`backend_process`) | run in CI | run in CI, and by me | run in CI |
 | The app starts its backend, attaches, avoids a taken port, `--quit` leaves nothing (`app_end_to_end`) | run in CI | run in CI, and by me under xvfb | run in CI |
+| The installer installs, and the installed app passes `app_end_to_end` (Installers workflow) | run in CI (NSIS, per-user) | run in CI (.deb all tests; AppImage the start-and-quit test) | run in CI (.dmg copied out) |
 | The window shows the dashboard | not looked at | looked at by me under xvfb (a screenshot) | not looked at |
 | The tray and its menu | built but never run (no tray on the runners) | built, never seen (no tray under xvfb) | built but never run |
 | Notifications decided from the event log, shown once across restarts (`tells_about_a_pause_made_elsewhere_once`; checks the decision in `desktop.log`) | run in CI | run in CI, and by me under xvfb | run in CI |
