@@ -213,6 +213,68 @@ pub fn utf8_locale_fix(
     }
 }
 
+/// The longest piece of the backend's output held in memory and written to the log at once.
+/// A longer line is written in pieces of this size, so a backend that prints without ever
+/// ending the line cannot use up the app's memory.
+const MAX_PIECE: usize = 64 * 1024;
+
+/// Reads the next piece of output: up to and including the end of a line, or `limit` bytes of
+/// a line that is longer. False at the end of the stream.
+fn read_piece(reader: &mut impl BufRead, piece: &mut Vec<u8>, limit: usize) -> io::Result<bool> {
+    piece.clear();
+    let read = (&mut *reader).take(limit as u64).read_until(b'\n', piece)?;
+    Ok(read > 0)
+}
+
+/// Copies a stream into the log, line by line, until it ends.
+fn copy_lines(
+    stream: impl Read + Send + 'static,
+    log: Arc<Mutex<CappedLog>>,
+    name: &'static str,
+) -> JoinHandle<()> {
+    std::thread::Builder::new()
+        .name(format!("backend-{name}"))
+        .spawn(move || {
+            let mut reader = BufReader::new(stream);
+            let mut piece = Vec::new();
+            while let Ok(true) = read_piece(&mut reader, &mut piece, MAX_PIECE) {
+                if let Ok(mut log) = log.lock() {
+                    let _ = log.write(&piece);
+                }
+            }
+        })
+        .expect("a thread for the backend's output")
+}
+
+#[cfg(test)]
+mod output_tests {
+    use super::read_piece;
+    use std::io::BufReader;
+
+    #[test]
+    fn output_is_read_a_line_at_a_time_and_a_runaway_line_in_pieces() {
+        let mut output = b"first\nsecond \xff line\n".to_vec();
+        output.extend(std::iter::repeat(b'x').take(2500));
+        output.extend(b"\nlast, without an end");
+        // A small buffer, so pieces span several reads of the stream.
+        let mut reader = BufReader::with_capacity(64, output.as_slice());
+        let mut piece = Vec::new();
+        let mut pieces = Vec::new();
+        while read_piece(&mut reader, &mut piece, 1000).unwrap() {
+            pieces.push(piece.clone());
+        }
+
+        assert!(pieces.iter().all(|p| p.len() <= 1000));
+        assert_eq!(pieces.concat(), output, "nothing is lost or reordered");
+        assert_eq!(pieces[0], b"first\n");
+        assert_eq!(pieces[1], b"second \xff line\n");
+        assert_eq!(
+            pieces[2..].iter().map(Vec::len).collect::<Vec<_>>(),
+            vec![1000, 1000, 501, 20]
+        );
+    }
+}
+
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::utf8_locale_fix;
@@ -241,30 +303,4 @@ mod tests {
             Some(("LC_ALL", "C.UTF-8"))
         );
     }
-}
-
-/// Copies a stream into the log, line by line, until it ends.
-fn copy_lines(
-    stream: impl Read + Send + 'static,
-    log: Arc<Mutex<CappedLog>>,
-    name: &'static str,
-) -> JoinHandle<()> {
-    std::thread::Builder::new()
-        .name(format!("backend-{name}"))
-        .spawn(move || {
-            let mut reader = BufReader::new(stream);
-            let mut line = Vec::new();
-            loop {
-                line.clear();
-                match reader.read_until(b'\n', &mut line) {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {
-                        if let Ok(mut log) = log.lock() {
-                            let _ = log.write(&line);
-                        }
-                    }
-                }
-            }
-        })
-        .expect("a thread for the backend's output")
 }
