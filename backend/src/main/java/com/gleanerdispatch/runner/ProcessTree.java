@@ -2,15 +2,18 @@ package com.gleanerdispatch.runner;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.stream.Stream;
 
 /**
  * Stops a child process together with everything it started. CLI agents are often a small
@@ -63,10 +66,43 @@ public final class ProcessTree {
         }
     }
 
+    /**
+     * Everything the process started, and everything those started, also when the process has already ended.
+     * Use this instead of {@link ProcessHandle#descendants()}, which is unsafe for a process that has ended.
+     *
+     * <p>A process keeps the id of its parent for good, and on Windows a dead process's id is soon given to
+     * another one. {@code descendants()} looks the parent's start time up among the living processes, and when
+     * the parent is dead it matches on the id alone: any unrelated process whose long-gone parent once had that
+     * id, with everything it started, then counts as ours. Killing those once took down processes the test
+     * machine itself needed. {@link ProcessHandle#children()} instead compares with the start time the handle
+     * remembers, so a process older than its supposed parent is never counted. And when the id now belongs to
+     * another process, a child that started after that one may be its child rather than ours, so it is left
+     * alone too.
+     */
+    public static List<ProcessHandle> descendants(ProcessHandle process) {
+        Set<ProcessHandle> found = new LinkedHashSet<>();
+        List<ProcessHandle> generation = List.of(process);
+        while (!generation.isEmpty()) {
+            generation = generation.stream().flatMap(ProcessTree::children).filter(found::add).toList();
+        }
+        return List.copyOf(found);
+    }
+
+    /** The processes this one started, leaving out those that may belong to a newer process holding its id. */
+    private static Stream<ProcessHandle> children(ProcessHandle parent) {
+        Optional<ProcessHandle> holder = ProcessHandle.of(parent.pid());
+        if (holder.isEmpty() || holder.get().equals(parent)) {
+            return parent.children();
+        }
+        Optional<Instant> reused = holder.get().info().startInstant();
+        return parent.children().filter(child -> reused.isPresent()
+                && child.info().startInstant().filter(started -> started.isBefore(reused.get())).isPresent());
+    }
+
     /** Kills what the listed processes started after they were listed, and what those started, until nothing new turns up. */
     private static void sweep(Set<ProcessHandle> seen) {
         for (int round = 0; round < MAX_ROUNDS; round++) {
-            List<ProcessHandle> fresh = List.copyOf(seen).stream().flatMap(ProcessHandle::descendants)
+            List<ProcessHandle> fresh = List.copyOf(seen).stream().flatMap(process -> descendants(process).stream())
                     .filter(seen::add).toList();
             if (fresh.isEmpty()) {
                 break;
@@ -89,13 +125,13 @@ public final class ProcessTree {
         seen.add(root);
         if (WINDOWS) {
             // Nothing can be frozen here; kill() sweeps up afterwards instead.
-            root.descendants().forEach(seen::add);
+            seen.addAll(descendants(root));
             return seen;
         }
         signal("STOP", List.of(root));
         int quietLooks = 0;
         for (int round = 0; round < MAX_ROUNDS && quietLooks < QUIET_LOOKS; round++) {
-            List<ProcessHandle> fresh = root.descendants().filter(seen::add).toList();
+            List<ProcessHandle> fresh = descendants(root).stream().filter(seen::add).toList();
             if (fresh.isEmpty()) {
                 quietLooks++;
                 if (!pause()) {

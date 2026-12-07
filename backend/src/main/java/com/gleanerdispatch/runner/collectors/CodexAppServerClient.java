@@ -17,6 +17,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import com.gleanerdispatch.runner.ProcessTree;
+
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -151,7 +153,7 @@ public class CodexAppServerClient {
     /** Asks the process and its children to stop, then kills whatever is still alive after two seconds. */
     private static void stop(Process process) {
         // `codex` is often a small launcher script that starts the real program, so stop the children too.
-        List<ProcessHandle> children = process.descendants().toList();
+        List<ProcessHandle> children = ProcessTree.descendants(process.toHandle());
         try {
             process.getOutputStream().close();
         } catch (IOException ignored) {

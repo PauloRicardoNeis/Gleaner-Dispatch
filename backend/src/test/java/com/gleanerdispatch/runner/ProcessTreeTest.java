@@ -6,6 +6,7 @@ import static org.awaitility.Awaitility.await;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -30,6 +31,7 @@ class ProcessTreeTest {
                 .redirectErrorStream(true)
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                 .start();
+        Instant spawnerStarted = process.toHandle().info().startInstant().orElseThrow();
         await().atMost(PATIENCE).until(() -> Files.exists(pids) && Files.readAllLines(pids).size() >= 20);
 
         ProcessTree.kill(process, Duration.ofSeconds(5));
@@ -37,7 +39,22 @@ class ProcessTreeTest {
         assertThat(process.waitFor(PATIENCE.toSeconds(), java.util.concurrent.TimeUnit.SECONDS)).isTrue();
         List<Long> children = Files.readAllLines(pids).stream().filter(l -> !l.isBlank()).map(Long::parseLong).toList();
         assertThat(children).hasSizeGreaterThanOrEqualTo(20);
-        await().atMost(PATIENCE).untilAsserted(() ->
-                assertThat(children.stream().filter(RunnerFixtures::isRunning).toList()).isEmpty());
+        await().atMost(PATIENCE).untilAsserted(() -> assertThat(
+                children.stream().filter(pid -> stillRunsAsSpawnersChild(pid, spawnerStarted)).toList()).isEmpty());
+    }
+
+    /**
+     * Whether the child with this id is still running. Once a child is dead its id may be given to an
+     * unrelated process, so only a process running the Spawner's program, started after the Spawner, counts.
+     * When the system will not tell, the process counts as a survivor.
+     */
+    private static boolean stillRunsAsSpawnersChild(long pid, Instant spawnerStarted) {
+        if (!RunnerFixtures.isRunning(pid)) {
+            return false;
+        }
+        return ProcessHandle.of(pid).map(ProcessHandle::info)
+                .filter(info -> info.startInstant().map(started -> !started.isBefore(spawnerStarted)).orElse(true))
+                .filter(info -> info.command().map(Spawner::isHangProgram).orElse(true))
+                .isPresent();
     }
 }
