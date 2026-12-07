@@ -8,7 +8,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use tauri::webview::NewWindowResponse;
 use tauri::{
@@ -24,11 +24,13 @@ use crate::folders::{self, Which};
 use crate::follower::Follower;
 use crate::home::{self, Home, HomeEnv};
 use crate::navigation::{self, Decision, ShellAction};
+use crate::questions::{self, Question};
 use crate::settings::{Settings, StateStore};
 use crate::sign_in::{self, SignIn};
 use crate::supervisor::{Config, Phase, Supervisor};
 use crate::tray::{self, Tray};
-use crate::{desktop_log, logfile, notify, port, resources, settings, status_page, updates};
+use crate::updates::{self, Outcome, Trigger};
+use crate::{desktop_log, logfile, notify, port, resources, settings, status_page};
 
 const WINDOW: &str = "main";
 const API_TIMEOUT: Duration = Duration::from_secs(10);
@@ -55,8 +57,8 @@ struct Shell {
     identifier: String,
     /// The "start at sign-in" entry; None when this system's entry cannot be managed.
     sign_in: Option<SignIn>,
-    /// True when an update address and key are configured, so the updater runs.
-    updates: bool,
+    /// Update checks; None when no update address and key are configured (see updates.rs).
+    updates: Option<Mutex<updates::Checks>>,
     quitting: AtomicBool,
     /// Makes each load of the start-up page a new address, so it is really reloaded.
     page_loads: AtomicU64,
@@ -81,6 +83,33 @@ impl Shell {
             let paused = *self.paused.lock().unwrap();
             tray.show(&tray::labels(&self.phase(), paused));
         }
+    }
+
+    /// How many runs stopping the backend would end: 0 when there is no backend of this app's
+    /// own (an attached one is never stopped), None when the backend could not say.
+    fn runs_at_stake(&self) -> Option<usize> {
+        let Phase::Running { port } = self.phase() else {
+            return Some(0);
+        };
+        match Api::new(port, API_TIMEOUT).active_runs() {
+            Ok(n) => Some(n),
+            Err(e) => {
+                log::warn!("could not ask whether a run is in progress: {e}");
+                None
+            }
+        }
+    }
+
+    /// Stops the backend this app started, the normal way (see Quit), and marks the app as
+    /// quitting. Returns false when that was already under way.
+    fn stop_backend_for_good(&self) -> bool {
+        if self.quitting.swap(true, Ordering::SeqCst) {
+            return false;
+        }
+        if let Some(supervisor) = self.supervisor.get() {
+            supervisor.stop(STOP_GRACE + Duration::from_secs(15));
+        }
+        true
     }
 }
 
@@ -179,7 +208,7 @@ fn setup(app: &AppHandle, args: Args, updates: bool) {
         state: Arc::new(StateStore::new(&home.root)),
         identifier: app.config().identifier.clone(),
         sign_in: make_sign_in(app),
-        updates,
+        updates: updates.then(|| Mutex::new(updates::Checks::new(SystemTime::now()))),
         quitting: AtomicBool::new(false),
         page_loads: AtomicU64::new(0),
     });
@@ -224,6 +253,9 @@ fn setup(app: &AppHandle, args: Args, updates: bool) {
     show_sign_in(app);
     start_pause_poll(app.clone());
     start_event_follow(app.clone());
+    if updates {
+        start_update_checks(app.clone());
+    }
 }
 
 /// What must be in place before the app starts a backend of its own: the bundled runtime and
@@ -409,9 +441,14 @@ fn on_tray_menu(app: &AppHandle, id: &str) {
         tray::ids::CONFIG => open_folder(app, Which::Config),
         tray::ids::QUIT => request_quit(app.clone()),
         tray::ids::SIGN_IN => toggle_sign_in(app),
-        tray::ids::UPDATES if shell.updates => {
+        tray::ids::UPDATES if shell.updates.is_some() => {
             let app = app.clone();
-            std::thread::spawn(move || check_for_updates(&app));
+            std::thread::spawn(move || check_for_updates(&app, Trigger::Manual));
+        }
+        tray::ids::AUTO_UPDATES => {
+            change_settings(app, |now, fresh| {
+                fresh.update_checks_off = now.checks_for_updates();
+            });
         }
         other => {
             if let Some(kind) = tray::ids::notify_kind(other) {
@@ -421,9 +458,47 @@ fn on_tray_menu(app: &AppHandle, id: &str) {
     }
 }
 
+/// Runs the automatic update check: a minute after the start, then daily (see updates.rs for
+/// when, and the setting that switches it off).
+fn start_update_checks(app: AppHandle) {
+    std::thread::Builder::new()
+        .name("update-checks".into())
+        .spawn(move || loop {
+            let shell = app.state::<Shell>();
+            let Some(checks) = &shell.updates else {
+                return;
+            };
+            let wait = checks.lock().unwrap().wait(SystemTime::now());
+            std::thread::sleep(wait);
+            if shell.quitting.load(Ordering::SeqCst) {
+                return;
+            }
+            let enabled = shell.settings.lock().unwrap().checks_for_updates();
+            if checks.lock().unwrap().due(SystemTime::now(), enabled) {
+                check_for_updates(&app, Trigger::Automatic);
+            }
+        })
+        .expect("the update check thread");
+}
+
 /// Asks the update address for a newer version and, if there is one and the owner agrees,
-/// installs it and starts the new version. Only reachable when the updater is configured.
-fn check_for_updates(app: &AppHandle) {
+/// installs it and starts the new version. One check at a time; what is said and asked comes
+/// from updates.rs and questions.rs. Only reachable when the updater is configured.
+fn check_for_updates(app: &AppHandle, trigger: Trigger) {
+    let Some(checks) = &app.state::<Shell>().updates else {
+        return;
+    };
+    if !checks.lock().unwrap().begin() {
+        log::info!("an update check is already under way");
+        return;
+    }
+    let reached = offer_update(app, checks, trigger);
+    checks.lock().unwrap().end(SystemTime::now(), reached);
+}
+
+/// One check, and the question if it found something. Returns whether the update address
+/// gave a usable answer.
+fn offer_update(app: &AppHandle, checks: &Mutex<updates::Checks>, trigger: Trigger) -> bool {
     use tauri_plugin_updater::UpdaterExt;
     let checked = tauri::async_runtime::block_on(async {
         app.updater()
@@ -435,47 +510,73 @@ fn check_for_updates(app: &AppHandle) {
     let update = match checked {
         Ok(Some(update)) => update,
         Ok(None) => {
-            tell(
-                app,
-                "No update",
-                "This is the newest version of Gleaner Dispatch.",
-            );
-            return;
+            log::info!("update check ({trigger:?}): this is the newest version");
+            report(app, trigger, &Outcome::UpToDate);
+            return true;
         }
         Err(e) => {
-            log::warn!("checking for updates failed: {e}");
-            tell(app, "Could not check for updates", &e);
+            log::warn!("update check ({trigger:?}) failed: {e}");
+            report(app, trigger, &Outcome::Failed(e));
+            return false;
+        }
+    };
+    log::info!(
+        "update check ({trigger:?}): {} is available (this is {})",
+        update.version,
+        update.current_version
+    );
+    if !checks.lock().unwrap().should_ask(trigger, &update.version) {
+        log::info!(
+            "not asking again about {}: declined earlier",
+            update.version
+        );
+        return true;
+    }
+    let question = questions::update(&update.version, app.state::<Shell>().runs_at_stake());
+    if confirm(app, &question) {
+        install(app, &update);
+    } else {
+        log::info!("the owner declined {}", update.version);
+        checks.lock().unwrap().decline(&update.version);
+    }
+    true
+}
+
+/// Downloads the update (which checks its signature), stops the backend the way Quit does, and
+/// only then lets the installer replace the app's files; then starts the app again. On Windows
+/// the installer itself ends the app and starts the new version.
+fn install(app: &AppHandle, update: &tauri_plugin_updater::Update) {
+    let bytes = match tauri::async_runtime::block_on(update.download(|_, _| {}, || {})) {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            log::warn!("downloading the update failed: {e}");
+            tell(app, "The update was not installed", &e.to_string());
             return;
         }
     };
-    let question = format!(
-        "Gleaner Dispatch {} is available (this is {}). Install it now? The app quits, which \
-         stops the backend it started and any run in progress, and starts again.",
-        update.version, update.current_version
-    );
-    if !ask(
-        app,
-        "Update Gleaner Dispatch?",
-        &question,
-        "Install and restart",
-    ) {
+    if !app.state::<Shell>().stop_backend_for_good() {
         return;
     }
-    let installed = tauri::async_runtime::block_on(update.download_and_install(|_, _| {}, || {}));
-    match installed {
-        Ok(()) => {
-            log::info!("installed version {}; restarting", update.version);
-            let shell = app.state::<Shell>();
-            shell.quitting.store(true, Ordering::SeqCst);
-            if let Some(supervisor) = shell.supervisor.get() {
-                supervisor.stop(STOP_GRACE + Duration::from_secs(15));
-            }
-            app.restart();
-        }
+    log::info!("installing version {}", update.version);
+    match update.install(bytes) {
+        Ok(()) => log::info!("installed version {}; restarting", update.version),
         Err(e) => {
             log::warn!("installing the update failed: {e}");
-            tell(app, "The update was not installed", &e.to_string());
+            tell(
+                app,
+                "The update was not installed",
+                &format!("{e}\n\nGleaner Dispatch starts again on the version you have."),
+            );
         }
+    }
+    // The backend was stopped for good, so in either case the app starts afresh.
+    app.restart();
+}
+
+/// Tells the owner how a check ended, if updates.rs says to.
+fn report(app: &AppHandle, trigger: Trigger, outcome: &Outcome) {
+    if let Some((title, message)) = updates::report(trigger, outcome) {
+        tell(app, title, &message);
     }
 }
 
@@ -487,16 +588,23 @@ fn tell(app: &AppHandle, title: &str, message: &str) {
     dialog.blocking_show();
 }
 
-fn ask(app: &AppHandle, title: &str, message: &str, yes: &str) -> bool {
+/// Asks a question in the window, which is brought forward first, and waits for the answer.
+/// Never call it on the main thread.
+fn confirm(app: &AppHandle, question: &Question) -> bool {
     open_window(app);
-    let mut dialog =
-        app.dialog()
-            .message(message)
-            .title(title)
-            .buttons(MessageDialogButtons::OkCancelCustom(
-                yes.into(),
-                "Not now".into(),
-            ));
+    let mut dialog = app
+        .dialog()
+        .message(question.message.as_str())
+        .title(question.title)
+        .kind(if question.warns {
+            MessageDialogKind::Warning
+        } else {
+            MessageDialogKind::Info
+        })
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            question.yes.into(),
+            question.no.into(),
+        ));
     if let Some(window) = app.get_webview_window(WINDOW) {
         dialog = dialog.parent(&window);
     }
@@ -535,13 +643,7 @@ fn toggle_sign_in(app: &AppHandle) {
         match entry.set(on) {
             Ok(()) => {
                 log::info!("start at sign-in: {}", if on { "on" } else { "off" });
-                let mut settings = shell.settings.lock().unwrap();
-                let mut fresh = settings::load_settings(&shell.home.root);
-                fresh.start_at_sign_in = Some(on);
-                if let Err(e) = settings::save_settings(&shell.home.root, &fresh) {
-                    log::warn!("could not save {}: {e}", settings::SETTINGS_FILE);
-                }
-                *settings = fresh;
+                change_settings(app, |_, fresh| fresh.start_at_sign_in = Some(on));
             }
             Err(e) => log::warn!("could not change start at sign-in: {e}"),
         }
@@ -551,13 +653,20 @@ fn toggle_sign_in(app: &AppHandle) {
 
 /// Switches one kind of notification on or off, and remembers it in desktop-settings.json.
 fn toggle_notifications(app: &AppHandle, kind: crate::notices::Kind) {
+    change_settings(app, |now, fresh| {
+        fresh.set_notifies(kind, !now.notifies(kind))
+    });
+}
+
+/// Changes desktop-settings.json and shows the result in the tray. `change` gets the settings
+/// as the app knows them and a copy read afresh from the file (so a change made by hand while
+/// the app runs is not overwritten), and alters the fresh copy, which is then saved.
+fn change_settings(app: &AppHandle, change: impl FnOnce(&Settings, &mut Settings)) {
     let shell = app.state::<Shell>();
     let settings = {
         let mut settings = shell.settings.lock().unwrap();
-        // Read again first, so a change made by hand while the app runs is not overwritten.
         let mut fresh = settings::load_settings(&shell.home.root);
-        let on = !settings.notifies(kind);
-        fresh.set_notifies(kind, on);
+        change(&settings, &mut fresh);
         *settings = fresh;
         settings.clone()
     };
@@ -670,76 +779,16 @@ fn request_quit(app: AppHandle) {
         if shell.quitting.load(Ordering::SeqCst) {
             return;
         }
-        if let Phase::Running { port } = shell.phase() {
-            let active = Api::new(port, API_TIMEOUT).active_runs();
-            if let Err(e) = &active {
-                log::warn!("could not ask whether a run is in progress: {e}");
+        if let Some(question) = questions::quit(shell.runs_at_stake()) {
+            if !confirm(&app, &question) {
+                return;
             }
-            if let Some(question) = quit_question(active.ok()) {
-                if !confirm_quit(&app, &question) {
-                    return;
-                }
-            }
-        }
-        if shell.quitting.swap(true, Ordering::SeqCst) {
-            return;
         }
         log::info!("quitting");
-        if let Some(supervisor) = shell.supervisor.get() {
-            supervisor.stop(STOP_GRACE + Duration::from_secs(15));
+        if shell.stop_backend_for_good() {
+            app.exit(0);
         }
-        app.exit(0);
     });
-}
-
-/// What Quit asks before it stops the backend.
-#[derive(Debug, PartialEq, Eq)]
-struct QuitQuestion {
-    message: String,
-    /// The words on the button that goes ahead.
-    yes: &'static str,
-}
-
-/// The question to ask before quitting, if any. `active` is how many runs are in progress, or
-/// None when the backend could not be asked: then the owner is asked all the same, because a
-/// run that nobody could see would be ended without a word.
-fn quit_question(active: Option<usize>) -> Option<QuitQuestion> {
-    const WHAT_HAPPENS: &str =
-        "Quitting stops the backend, and with it every agent it started: the run ends as \
-         failed (\"interrupted\") and its half-done work stays in its worktree.";
-    let (first, yes) = match active {
-        Some(0) => return None,
-        Some(1) => ("A run is in progress.".to_string(), "Quit and stop the run"),
-        Some(n) => (
-            format!("{n} runs are in progress."),
-            "Quit and stop the run",
-        ),
-        None => (
-            "The backend did not say whether a run is in progress, so one may be.".to_string(),
-            "Quit anyway",
-        ),
-    };
-    Some(QuitQuestion {
-        message: format!("{first} {WHAT_HAPPENS}\n\nQuit anyway?"),
-        yes,
-    })
-}
-
-fn confirm_quit(app: &AppHandle, question: &QuitQuestion) -> bool {
-    open_window(app);
-    let mut dialog = app
-        .dialog()
-        .message(question.message.as_str())
-        .title("Quit Gleaner Dispatch?")
-        .kind(MessageDialogKind::Warning)
-        .buttons(MessageDialogButtons::OkCancelCustom(
-            question.yes.into(),
-            "Keep running".into(),
-        ));
-    if let Some(window) = app.get_webview_window(WINDOW) {
-        dialog = dialog.parent(&window);
-    }
-    dialog.blocking_show()
 }
 
 /// The first time the window is closed, says that the app keeps running in the tray.
@@ -756,37 +805,5 @@ fn explain_tray_once(app: &AppHandle) {
     );
     if let Err(e) = shell.state.update(|state| state.tray_hint_shown = true) {
         log::warn!("could not save {}: {e}", settings::STATE_FILE);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn quit_asks_when_a_run_is_in_progress_or_may_be() {
-        assert_eq!(quit_question(Some(0)), None);
-
-        let one = quit_question(Some(1)).unwrap();
-        assert!(
-            one.message.starts_with("A run is in progress."),
-            "{}",
-            one.message
-        );
-        assert_eq!(one.yes, "Quit and stop the run");
-        let three = quit_question(Some(3)).unwrap();
-        assert!(
-            three.message.starts_with("3 runs are in progress."),
-            "{}",
-            three.message
-        );
-
-        // The backend could not be asked: that is not the same as "no run".
-        let unknown = quit_question(None).unwrap();
-        assert!(unknown
-            .message
-            .contains("did not say whether a run is in progress"));
-        assert!(unknown.message.contains("Quitting stops the backend"));
-        assert_eq!(unknown.yes, "Quit anyway");
     }
 }

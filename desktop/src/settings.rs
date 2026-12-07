@@ -1,7 +1,7 @@
 //! The shell's own settings and memory, each one small JSON file in the home folder:
 //!
 //! - `desktop-settings.json`: what the owner chooses (preferred port, which notifications to
-//!   show). Fine to edit by hand while the app is closed.
+//!   show, whether to look for updates by itself). Fine to edit by hand while the app is closed.
 //! - `desktop-state.json`: what the app remembers for itself (that it has explained the tray,
 //!   and the last event of each backend it has already turned into notifications).
 //!
@@ -37,6 +37,9 @@ pub struct Settings {
     /// The last choice made with the tray's "Start at sign-in" (None: never chosen). The
     /// system's own entry decides what happens at sign-in; see sign_in.rs.
     pub start_at_sign_in: Option<bool>,
+    /// True when the owner switched the automatic update check off (`"checkForUpdates":
+    /// false`); it is on unless switched off. The tray's "Check for updates…" works either way.
+    pub update_checks_off: bool,
 }
 
 impl Settings {
@@ -49,6 +52,8 @@ impl Settings {
                 .and_then(|p| u16::try_from(p).ok())
                 .filter(|p| *p != 0),
             start_at_sign_in: object.get("startAtSignIn").and_then(Value::as_bool),
+            update_checks_off: object.get("checkForUpdates").and_then(Value::as_bool)
+                == Some(false),
             notifications_off: Kind::ALL
                 .into_iter()
                 .filter(|kind| {
@@ -70,7 +75,13 @@ impl Settings {
             "port": self.port,
             "notifications": notifications,
             "startAtSignIn": self.start_at_sign_in,
+            "checkForUpdates": self.checks_for_updates(),
         })
+    }
+
+    /// Whether the app looks for a newer version by itself.
+    pub fn checks_for_updates(&self) -> bool {
+        !self.update_checks_off
     }
 
     pub fn notifies(&self, kind: Kind) -> bool {
@@ -338,6 +349,37 @@ mod tests {
         let object = json!({"notifications": {"runs": "no", "review": false}});
         let settings = Settings::from_json(object.as_object().unwrap());
         assert!(settings.notifies(Kind::Runs) && !settings.notifies(Kind::Review));
+    }
+
+    #[test]
+    fn update_checks_are_on_unless_switched_off() {
+        let tmp = tempfile::tempdir().unwrap();
+        let settings = load_settings(tmp.path());
+        assert!(settings.checks_for_updates());
+        save_settings(tmp.path(), &settings).unwrap();
+        let saved: Value =
+            serde_json::from_str(&fs::read_to_string(tmp.path().join(SETTINGS_FILE)).unwrap())
+                .unwrap();
+        assert_eq!(saved["checkForUpdates"], true);
+        save_settings(
+            tmp.path(),
+            &Settings {
+                update_checks_off: true,
+                ..settings
+            },
+        )
+        .unwrap();
+        assert!(!load_settings(tmp.path()).checks_for_updates());
+        // Only a real false switches it off.
+        for (text, on) in [
+            (r#"{"checkForUpdates": false}"#, false),
+            (r#"{"checkForUpdates": "no"}"#, true),
+            (r#"{"checkForUpdates": null}"#, true),
+        ] {
+            let object = serde_json::from_str::<Value>(text).unwrap();
+            let settings = Settings::from_json(object.as_object().unwrap());
+            assert_eq!(settings.checks_for_updates(), on, "{text}");
+        }
     }
 
     #[test]
