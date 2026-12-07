@@ -434,8 +434,10 @@ class LiveDispatchRunsTest {
         assertThat(backlog.get("find-work").prompt()).isEqualTo("Look for gaps. FAKE_SPAWN");
         assertThat(Files.readString(DATA_DIR.resolve("outbox/find-work-run-" + run.id() + ".md"))).contains("```yaml");
 
-        List<Task> filed = backlog.tasks(null, null).stream().filter(task -> "find-work".equals(task.parentTaskId())).toList();
-        assertThat(filed).extracting(Task::id).containsExactlyInAnyOrder("write-tests-for-billing", "explain-the-flaky-login-test");
+        // The follow-up tasks are filed right after the run is recorded as succeeded, so they may be a moment behind it.
+        await().atMost(PATIENCE).untilAsserted(() -> assertThat(backlog.tasks(null, null).stream()
+                .filter(task -> "find-work".equals(task.parentTaskId())).map(Task::id))
+                .containsExactlyInAnyOrder("write-tests-for-billing", "explain-the-flaky-login-test"));
         Task billing = backlog.get("write-tests-for-billing");
         assertThat(billing.title()).isEqualTo("Write tests for billing");
         assertThat(billing.status()).isEqualTo(TaskStatus.NEEDS_REVIEW);
