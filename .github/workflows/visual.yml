@@ -51,11 +51,17 @@ jobs:
             frontend/test-results/
           retention-days: 14
       # When the pictures differ on purpose (a design change, a new story), the new ones have to
-      # come from this container. This makes them here, so they can be downloaded, looked at and
-      # committed without Docker on your own machine. Nothing is committed by the workflow.
-      - name: Make the pictures anew, for a change that was meant
+      # come from this container. The failed comparison has already made them (each one is kept
+      # as <name>-actual.png in test-results/); this gathers them under their real names, so they
+      # can be downloaded, looked at and committed without Docker on your own machine. Nothing is
+      # committed by the workflow.
+      - name: Gather the pictures as they look now, for a change that was meant
         if: failure()
-        run: npm run test:visual -- --update-snapshots
+        run: |
+          find test-results -name '*-actual.png' | while read -r picture; do
+            name=$(basename "$picture")
+            cp "$picture" "visual/screenshots/${name%-actual.png}.png"
+          done
       - name: The new pictures
         if: failure()
         uses: actions/upload-artifact@v4

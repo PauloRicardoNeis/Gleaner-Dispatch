@@ -52,8 +52,8 @@ them with the change. A new story needs the same: its first pictures are made by
 `--update-snapshots`.
 
 Without Docker: push the change, let the **Visual** workflow fail, and download its artifact
-`visual-new-pictures`. It holds the whole `visual/screenshots/` folder made anew in the same
-container. Look at the pictures, copy them over the folder, and commit.
+`visual-new-pictures`. It holds the whole `visual/screenshots/` folder as the same container
+drew it in that run. Look at the pictures, copy them over the folder, and commit.
 
 A removed or renamed story leaves its pictures behind; `screenshots.spec.ts` fails on any picture
 that no story, scheme and screen size calls for, so delete them in the same change.
