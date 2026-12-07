@@ -17,6 +17,7 @@ pub mod ids {
     pub const LOGS: &str = "open-logs";
     pub const CONFIG: &str = "open-config";
     pub const QUIT: &str = "quit";
+    pub const SIGN_IN: &str = "start-at-sign-in";
     /// Followed by a notification kind's key: "notify-runs", "notify-review", ...
     pub const NOTIFY_PREFIX: &str = "notify-";
 
@@ -74,6 +75,7 @@ pub struct Tray<R: Runtime> {
     status: MenuItem<R>,
     pause: MenuItem<R>,
     notify: Vec<(Kind, CheckMenuItem<R>)>,
+    sign_in: CheckMenuItem<R>,
 }
 
 impl<R: Runtime> Tray<R> {
@@ -105,6 +107,14 @@ impl<R: Runtime> Tray<R> {
             .map(|(_, item)| item as &dyn tauri::menu::IsMenuItem<R>)
             .collect();
         let notifications = Submenu::with_items(app, "Notifications", true, &notify_refs)?;
+        let sign_in = CheckMenuItem::with_id(
+            app,
+            ids::SIGN_IN,
+            "Start at sign-in",
+            false,
+            false,
+            None::<&str>,
+        )?;
         let menu = Menu::with_items(
             app,
             &[
@@ -114,6 +124,7 @@ impl<R: Runtime> Tray<R> {
                 &pause,
                 &PredefinedMenuItem::separator(app)?,
                 &notifications,
+                &sign_in,
                 &PredefinedMenuItem::separator(app)?,
                 &MenuItem::with_id(app, ids::LOGS, "Open log folder", true, None::<&str>)?,
                 &MenuItem::with_id(app, ids::CONFIG, "Open config folder", true, None::<&str>)?,
@@ -145,6 +156,7 @@ impl<R: Runtime> Tray<R> {
             status,
             pause,
             notify,
+            sign_in,
         })
     }
 
@@ -153,6 +165,12 @@ impl<R: Runtime> Tray<R> {
         let _ = self.pause.set_text(&labels.pause);
         let _ = self.pause.set_enabled(labels.pause_enabled);
         let _ = self.icon.set_tooltip(Some(&labels.tooltip));
+    }
+
+    /// Ticks "Start at sign-in" as the system's entry says; greyed out when it cannot be read.
+    pub fn show_sign_in(&self, on: Option<bool>) {
+        let _ = self.sign_in.set_enabled(on.is_some());
+        let _ = self.sign_in.set_checked(on == Some(true));
     }
 
     /// Ticks the notification items as the settings say.

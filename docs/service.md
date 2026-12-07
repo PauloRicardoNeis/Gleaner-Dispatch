@@ -14,8 +14,14 @@ The scripts are in `service/`, one folder per system:
 | macOS | A launchd agent | `service/macos/com.gleanerdispatch.plist` | **No**: a template written from the launchd documentation |
 
 If you use the desktop app ([desktop.md](desktop.md)), you do not need these scripts: the app
-can start at sign-in itself. Install one or the other, not both. If both run anyway, the desktop
-app finds the copy these scripts started on the port, shows it, and never stops it.
+can start at sign-in itself (tray → **Start at sign-in**). Use one or the other, not both. If
+both start anyway, whichever reaches the port first runs the backend. When it is the copy these
+scripts started, the desktop app shows it ("Attached to the copy on port 8080 (started
+elsewhere)" in the tray) and never stops it. When the app's own backend got there first, the
+copy started by these scripts cannot use the port and ends; its log says `Port 8080 was already
+in use`. Note that the two use different folders by default: these scripts use your clone's
+`config/` and `data/`, the app its own home folder (set `GLEANER_HOME` to your clone to make the
+app use the clone's too).
 
 All three run the app as **you**, not as a system service: it needs your sign-ins to Claude Code
 and Codex, which live in your home folder. None needs administrator rights. And all three start

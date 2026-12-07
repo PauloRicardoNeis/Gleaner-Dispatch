@@ -68,6 +68,7 @@ given the same way (see "Settings" in [service.md](service.md)), for example
 | Open Gleaner Dispatch | Shows the window. A click on the icon does the same (Windows, macOS). |
 | Pause all / Resume dispatch | Switches the dispatcher's "pause everything" on or off. The label shows the real state, read from the backend every 10 seconds and after each click; it is greyed out while no backend answers. |
 | Notifications ▸ | One tick box per kind of notification (see "Notifications"). Unticking one stops that kind; the choice is saved in `desktop-settings.json`. |
+| Start at sign-in | When ticked, the app starts when you sign in, hidden in the tray (it runs with `--hidden`, so no window opens). See "Start at sign-in". |
 | Open log folder | The folder with `backend.log` and `desktop.log` (for an attached copy, that copy's own log folder when it says where it is). |
 | Open config folder | The folder with `plans.yaml` (same rule). |
 | Quit Gleaner Dispatch | Stops the backend the app started, then ends the app. See "Quitting". |
@@ -98,6 +99,28 @@ Text from tasks is shown as plain text: on Linux, where notification services un
 HTML tags, `<`, `>` and `&` are escaped; everywhere, line breaks and control characters are
 removed and long text is cut.
 
+## Start at sign-in
+
+The tray's **Start at sign-in** uses each system's own mechanism, for your user only, and needs
+no administrator rights:
+
+| System | What the app registers | Where you also see or remove it |
+| --- | --- | --- |
+| Windows | A value "Gleaner Dispatch" in `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`: `"<path to gleaner-dispatch.exe>" --hidden` | Task Manager → Startup apps |
+| macOS | A launch agent `~/Library/LaunchAgents/com.gleanerdispatch.desktop.plist` that runs the app with `--hidden` | System Settings → General → Login Items (macOS 13 and later list it under "Allow in the Background") |
+| Linux | `~/.config/autostart/Gleaner Dispatch.desktop` with `Exec=<path> --hidden` (for an AppImage, the AppImage file's own path) | Your desktop's "Startup applications" settings |
+
+The tick shows what the system's entry says, read again every 10 seconds, so removing the entry
+elsewhere shows in the tray. The app records your last choice in `desktop-settings.json`
+(`startAtSignIn`), but never adds the entry back by itself. If you move the app (an AppImage to
+another folder, say), untick and tick again so the entry points at the new place.
+
+Started with `--hidden` while a copy already runs, the app does nothing. Uninstalling the app
+does not remove the entry; untick it first (or remove it as in the table). A leftover entry
+points at a file that no longer exists and does nothing.
+
+Do not use this together with the scripts in `service/`: see [service.md](service.md).
+
 ## Settings
 
 `desktop-settings.json` in the home holds what you choose in the tray, and the port:
@@ -105,12 +128,15 @@ removed and long text is cut.
 ```json
 {
   "port": 8080,
-  "notifications": { "runs": true, "review": true, "sources": true, "pause": true }
+  "notifications": { "runs": true, "review": true, "sources": true, "pause": true },
+  "startAtSignIn": true
 }
 ```
 
 - `port`: the port to use when `GLEANER_PORT` is not set (default 8080).
 - `notifications`: `false` switches a kind off; anything else, or a missing key, leaves it on.
+- `startAtSignIn`: your last choice in the tray, for the record; the system's entry decides
+  (see "Start at sign-in").
 
 You can edit it while the app is closed. The app writes it in one step (to a scratch file that
 then replaces it), keeps fields it does not know, and if the file is damaged it is renamed to
@@ -252,6 +278,7 @@ desktop/
 │  ├─ notices.rs      which events become notifications, and their words
 │  ├─ follower.rs     reads the event log and remembers where it is
 │  ├─ notify.rs       shows a notification and waits for its click
+│  ├─ sign_in.rs      the "start at sign-in" entry
 │  ├─ api.rs          the few HTTP calls the shell makes
 │  ├─ logfile.rs      the capped log files
 │  ├─ settings.rs     desktop-settings.json and desktop-state.json
@@ -268,7 +295,8 @@ says 0.0.0 on purpose; it is not the app's version.
 
 ## Uninstalling
 
-Uninstall the app the usual way for your system. Its home folder (config, database, logs) is left
+Untick **Start at sign-in** in the tray first, if it is ticked: the uninstaller does not remove
+that entry. Then uninstall the app the usual way for your system. Its home folder (config, database, logs) is left
 behind on purpose, so a reinstall picks up where you were. Delete it by hand to remove everything
 (the paths are in "Where things are").
 
@@ -318,12 +346,15 @@ behind on purpose, so a reinstall picks up where you were. Delete it by hand to 
    Settings → System → Notifications, then look in `desktop.log` for a line
    `notification: Dispatch paused` (the app decided to show it) followed, if it failed, by
    `could not show a notification: …`.
-9. **Start it again** from the Start menu while it runs: no second copy starts, the existing
+9. **Start at sign-in.** Tick **Start at sign-in** in the tray. Task Manager → Startup apps
+   now lists "Gleaner Dispatch" as Enabled. Sign out and in again: no window opens, the tray
+   icon appears, and the tray's first line says it is running. Untick it if you do not want it.
+10. **Start it again** from the Start menu while it runs: no second copy starts, the existing
    window comes forward.
-10. **Quit** from the tray. The tray icon goes away. In Task Manager (Details tab), no
+11. **Quit** from the tray. The tray icon goes away. In Task Manager (Details tab), no
    `java.exe` from `...\Gleaner Dispatch\runtime` and no `gleaner-dispatch.exe` is left. If a
    `java.exe` stays, note its command line and send it to me.
-11. **Uninstall** from Settings → Apps → Gleaner Dispatch. `%APPDATA%\Gleaner Dispatch` (your
+12. **Uninstall** from Settings → Apps → Gleaner Dispatch. `%APPDATA%\Gleaner Dispatch` (your
     config and data) stays; delete it by hand if you want everything gone.
 
 ## What is not done, and what was checked how
@@ -341,5 +372,7 @@ Linux cloud sandbox with a virtual screen; "built but never run" means exactly t
 | Notifications decided from the event log, shown once across restarts (`tells_about_a_pause_made_elsewhere_once`; checks the decision in `desktop.log`) | run in CI | run in CI, and by me under xvfb | run in CI |
 | A notification actually appears, and a click opens the right page | built but never run | never seen (no notification service under xvfb; the app logs that it could not show it) | built but never run |
 | The tray hint notification | built but never run | built but never run | built but never run |
+| Start at sign-in: the entry is written and removed, path with spaces and accents (`sign_in` test) | run in CI | run in CI, and by me | run in CI |
+| Start at sign-in: the app really starts at sign-in, hidden | never tried | never tried | never tried |
 | Quit with a run in progress (the question) | built but never run | built but never run | built but never run |
 | Killing the real app with a real backend | not tried | not tried (only with fakes) | not tried |

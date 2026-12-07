@@ -32,6 +32,7 @@ log = { version = "0.4", features = ["std"] }
 # Notifications that say when they are clicked (Tauri's notification plugin uses the same
 # crate but does not pass clicks on).
 notify-rust = "4.19"
+auto-launch = "0.6"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

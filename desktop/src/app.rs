@@ -24,6 +24,7 @@ use crate::follower::Follower;
 use crate::home::{self, Home, HomeEnv};
 use crate::navigation::{self, Decision, ShellAction};
 use crate::settings::Settings;
+use crate::sign_in::{self, SignIn};
 use crate::supervisor::{Config, Phase, Supervisor};
 use crate::tray::{self, Tray};
 use crate::{desktop_log, logfile, notify, port, resources, settings, status_page};
@@ -49,6 +50,8 @@ struct Shell {
     settings: Mutex<Settings>,
     /// The app's identifier, which names it to the system's notifications.
     identifier: String,
+    /// The "start at sign-in" entry; None when this system's entry cannot be managed.
+    sign_in: Option<SignIn>,
     quitting: AtomicBool,
     /// Makes each load of the start-up page a new address, so it is really reloaded.
     page_loads: AtomicU64,
@@ -91,9 +94,11 @@ pub fn run() {
     let app = tauri::Builder::default()
         // First, so a second start hands its arguments to this copy and ends before anything else.
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-            if Args::parse(argv).quit {
+            let args = Args::parse(argv);
+            if args.quit {
                 request_quit(app.clone());
-            } else {
+            } else if !args.hidden {
+                // A start at sign-in (--hidden) while a copy already runs changes nothing.
                 open_window(app);
             }
         }))
@@ -171,6 +176,7 @@ fn setup(app: &AppHandle, args: Args) {
         paused: Mutex::new(None),
         settings: Mutex::new(settings.clone()),
         identifier: app.config().identifier.clone(),
+        sign_in: make_sign_in(app),
         quitting: AtomicBool::new(false),
         page_loads: AtomicU64::new(0),
     });
@@ -228,6 +234,7 @@ fn setup(app: &AppHandle, args: Args) {
     let supervisor = Supervisor::start(config, move |phase| on_phase(&handle, phase));
     let _ = app.state::<Shell>().supervisor.set(supervisor);
     app.state::<Shell>().refresh_tray();
+    show_sign_in(app);
     start_pause_poll(app.clone());
     start_event_follow(app.clone());
 }
@@ -370,12 +377,58 @@ fn on_tray_menu(app: &AppHandle, id: &str) {
         tray::ids::LOGS => open_folder(app, &shell.folders().1),
         tray::ids::CONFIG => open_folder(app, &shell.folders().0),
         tray::ids::QUIT => request_quit(app.clone()),
+        tray::ids::SIGN_IN => toggle_sign_in(app),
         other => {
             if let Some(kind) = tray::ids::notify_kind(other) {
                 toggle_notifications(app, kind);
             }
         }
     }
+}
+
+fn make_sign_in(app: &AppHandle) -> Option<SignIn> {
+    let exe = std::env::current_exe().ok()?;
+    let appimage = app.env().appimage.map(PathBuf::from);
+    let program = sign_in::program(&exe, appimage.as_deref());
+    match SignIn::new(&sign_in::entry_name(&app.config().identifier), &program) {
+        Ok(sign_in) => Some(sign_in),
+        Err(e) => {
+            log::warn!("start at sign-in is not available: {e}");
+            None
+        }
+    }
+}
+
+/// Shows in the tray whether the app starts at sign-in, as the system's entry says now.
+fn show_sign_in(app: &AppHandle) {
+    let shell = app.state::<Shell>();
+    let on = shell.sign_in.as_ref().and_then(|s| s.is_on().ok());
+    if let Some(tray) = shell.tray.get() {
+        tray.show_sign_in(on);
+    }
+}
+
+/// Registers the app to start at sign-in (hidden, in the tray), or removes that, and remembers
+/// the choice in desktop-settings.json.
+fn toggle_sign_in(app: &AppHandle) {
+    let shell = app.state::<Shell>();
+    if let Some(entry) = &shell.sign_in {
+        let on = !entry.is_on().unwrap_or(false);
+        match entry.set(on) {
+            Ok(()) => {
+                log::info!("start at sign-in: {}", if on { "on" } else { "off" });
+                let mut settings = shell.settings.lock().unwrap();
+                let mut fresh = settings::load_settings(&shell.home.root);
+                fresh.start_at_sign_in = Some(on);
+                if let Err(e) = settings::save_settings(&shell.home.root, &fresh) {
+                    log::warn!("could not save {}: {e}", settings::SETTINGS_FILE);
+                }
+                *settings = fresh;
+            }
+            Err(e) => log::warn!("could not change start at sign-in: {e}"),
+        }
+    }
+    show_sign_in(app);
 }
 
 /// Switches one kind of notification on or off, and remembers it in desktop-settings.json.
@@ -483,6 +536,9 @@ fn start_pause_poll(app: AppHandle) {
                 return;
             }
             read_pause_state(&app);
+            // The entry can also be removed outside the app (Task Manager, System Settings).
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || show_sign_in(&handle));
         })
         .expect("the pause poll thread");
 }

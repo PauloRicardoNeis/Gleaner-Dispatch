@@ -20,6 +20,7 @@ pub mod port;
 pub mod probe;
 pub mod resources;
 pub mod settings;
+pub mod sign_in;
 pub mod status_page;
 pub mod supervisor;
 pub mod tray;

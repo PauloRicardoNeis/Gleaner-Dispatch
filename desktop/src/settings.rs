@@ -28,6 +28,9 @@ pub struct Settings {
     pub port: Option<u16>,
     /// Kinds of notification switched off in the tray; every kind is on unless listed here.
     pub notifications_off: Vec<Kind>,
+    /// The last choice made with the tray's "Start at sign-in" (None: never chosen). The
+    /// system's own entry decides what happens at sign-in; see sign_in.rs.
+    pub start_at_sign_in: Option<bool>,
 }
 
 impl Settings {
@@ -39,6 +42,7 @@ impl Settings {
                 .and_then(Value::as_u64)
                 .and_then(|p| u16::try_from(p).ok())
                 .filter(|p| *p != 0),
+            start_at_sign_in: object.get("startAtSignIn").and_then(Value::as_bool),
             notifications_off: Kind::ALL
                 .into_iter()
                 .filter(|kind| {
@@ -56,7 +60,11 @@ impl Settings {
             .into_iter()
             .map(|kind| (kind.key().to_string(), Value::Bool(self.notifies(kind))))
             .collect();
-        json!({ "port": self.port, "notifications": notifications })
+        json!({
+            "port": self.port,
+            "notifications": notifications,
+            "startAtSignIn": self.start_at_sign_in,
+        })
     }
 
     pub fn notifies(&self, kind: Kind) -> bool {
@@ -278,6 +286,11 @@ mod tests {
                 .unwrap();
         assert_eq!(saved["notifications"]["sources"], false);
         assert_eq!(saved["notifications"]["runs"], true);
+        assert_eq!(saved["startAtSignIn"], Value::Null);
+        let mut settings = loaded;
+        settings.start_at_sign_in = Some(true);
+        save_settings(tmp.path(), &settings).unwrap();
+        assert_eq!(load_settings(tmp.path()).start_at_sign_in, Some(true));
         // A hand-written "no" in a form other than false leaves the kind on.
         let object = json!({"notifications": {"runs": "no", "review": false}});
         let settings = Settings::from_json(object.as_object().unwrap());
