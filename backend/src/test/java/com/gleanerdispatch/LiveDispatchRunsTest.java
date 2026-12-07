@@ -351,10 +351,10 @@ class LiveDispatchRunsTest {
     void estimatesAreBlendedWithWhatPastRunsReallyCost() throws Exception {
         DispatchTestData.recordHistory(usage);
         Task template = backlog.create(new NewTask("digest", "Daily digest", Tier.EVERGREEN, null, TaskKind.CHAT, "Summarise.",
-                null, null, 5.0, null, null, null, Duration.ofDays(1), null, false, null, null));
+                null, null, 5.0, null, null, null, Duration.ofDays(1), null, false, null, null, null));
         Task next = codeTask("next-one", "Add a file.", 10, 6.0);
         Task note = backlog.create(new NewTask("note", "A note", Tier.BACKLOG, 90, TaskKind.CHAT, "Write a note.", null, null,
-                8.0, null, null, null, null, null, false, null, null));
+                8.0, null, null, null, null, null, false, null, null, null));
 
         // Two measured runs of other one-off code tasks are not enough yet.
         pastRun(doneCodeTask("past-1"), RunStatus.SUCCEEDED, 1.0);
@@ -423,7 +423,7 @@ class LiveDispatchRunsTest {
     void aTemplateIsToldTheYamlFormatAndItsAnswerBecomesTasksThatWaitForReview() throws Exception {
         Task template = backlog.create(new NewTask("find-work", "Find work", Tier.EVERGREEN, null, TaskKind.CHAT,
                 "Look for gaps. FAKE_SPAWN", null, null, null, null, null, null, Duration.ofDays(7),
-                new Task.Spawn(Tier.BACKLOG, "chat-default", true), false, null, null));
+                new Task.Spawn(Tier.BACKLOG, "chat-default", true), false, null, null, null));
 
         Run run = awaitEnd(runs.start(template, executor("claude-code-local")).id());
 
@@ -471,7 +471,7 @@ class LiveDispatchRunsTest {
     @Test
     void oneRunFilesNoMoreTasksThanTheLimit() {
         Task template = backlog.create(new NewTask("find-more", "Find more", Tier.EVERGREEN, null, TaskKind.CHAT, "Look.",
-                null, null, null, null, null, null, Duration.ofDays(7), new Task.Spawn(Tier.SCHEDULED, null, false), false,
+                null, null, null, null, null, null, Duration.ofDays(7), new Task.Spawn(Tier.SCHEDULED, null, false), false, null,
                 null, null));
         String answer = """
                 - {title: Capped one, kind: chat, prompt: Do one.}
@@ -506,7 +506,7 @@ class LiveDispatchRunsTest {
     /** A code task on the test repository that is ready at once. */
     private Task codeTask(String id, String prompt, int rank, double costPercent) {
         return backlog.create(new NewTask(id, "Task " + id, Tier.BACKLOG, rank, TaskKind.CODE, prompt,
-                new Task.Workspace(REPO.toString(), "main"), Delivery.BRANCH, costPercent, null, null, null, null, null, false,
+                new Task.Workspace(REPO.toString(), "main"), Delivery.BRANCH, costPercent, null, null, null, null, null, false, null,
                 null, null));
     }
 

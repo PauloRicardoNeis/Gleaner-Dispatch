@@ -491,6 +491,7 @@ export interface components {
             every?: string;
             spawn?: components["schemas"]["SpawnRequest"];
             needsReview?: boolean;
+            enabled?: boolean;
             parentTaskId?: string;
         };
         WorkspaceRequest: {
@@ -688,9 +689,34 @@ export interface components {
             note?: string;
             forecast?: components["schemas"]["Forecast"];
         };
-        TaskPatch: {
+        EstimateChanges: {
+            /** Format: double */
+            costPercent?: number | null;
             /** Format: int32 */
-            rank: number;
+            maxMinutes?: number | null;
+        };
+        /** @description Fields to change (JSON Merge Patch). null resets a field to its default. */
+        TaskChanges: {
+            title?: string | null;
+            tier?: string | null;
+            /** Format: int32 */
+            rank?: number | null;
+            kind?: string | null;
+            prompt?: string | null;
+            workspace?: components["schemas"]["WorkspaceChanges"];
+            delivery?: string | null;
+            estimate?: components["schemas"]["EstimateChanges"];
+            routeId?: string | null;
+            /** Format: date-time */
+            deadline?: string | null;
+            every?: string | null;
+            spawn?: components["schemas"]["SpawnRequest"];
+            needsReview?: boolean | null;
+            enabled?: boolean | null;
+        };
+        WorkspaceChanges: {
+            repo?: string | null;
+            baseBranch?: string | null;
         };
         UsageWindow: {
             id?: string;
@@ -1079,7 +1105,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["TaskPatch"];
+                "application/json": components["schemas"]["TaskChanges"];
             };
         };
         responses: {

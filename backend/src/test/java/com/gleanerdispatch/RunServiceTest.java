@@ -188,7 +188,7 @@ class RunServiceTest {
     @Test
     void anEvergreenChatTaskWritesToTheOutboxAndGoesBackToReady() throws Exception {
         Task template = backlog.create(new NewTask("daily-digest", "Daily digest", Tier.EVERGREEN, null, TaskKind.CHAT,
-                "Summarise.", null, null, null, null, null, null, Duration.ofDays(1), null, false, null, null));
+                "Summarise.", null, null, null, null, null, null, Duration.ofDays(1), null, false, null, null, null));
         assertThat(template.delivery()).isEqualTo(Delivery.FILE);
 
         Run run = runs.start(template, executor("claude-code-local"));
@@ -244,7 +244,7 @@ class RunServiceTest {
 
     private Task codeTask(String id, String prompt) {
         return backlog.create(new NewTask(id, "Task " + id, Tier.BACKLOG, null, TaskKind.CODE, prompt,
-                new Task.Workspace(REPO.toString(), "main"), Delivery.BRANCH, null, null, null, null, null, null, false,
+                new Task.Workspace(REPO.toString(), "main"), Delivery.BRANCH, null, null, null, null, null, null, false, null,
                 null, null));
     }
 

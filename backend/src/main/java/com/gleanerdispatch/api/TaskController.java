@@ -3,7 +3,9 @@ package com.gleanerdispatch.api;
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -15,23 +17,26 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.gleanerdispatch.backlog.BacklogService;
-import com.gleanerdispatch.backlog.Delivery;
 import com.gleanerdispatch.backlog.EnumText;
-import com.gleanerdispatch.backlog.Intervals;
-import com.gleanerdispatch.backlog.NewTask;
 import com.gleanerdispatch.backlog.Task;
-import com.gleanerdispatch.backlog.TaskKind;
-import com.gleanerdispatch.backlog.TaskSource;
 import com.gleanerdispatch.backlog.TaskStatus;
 import com.gleanerdispatch.backlog.Tier;
 
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Valid;
+import jakarta.validation.Validator;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The backlog over HTTP: list tasks, file a new one (this is how other agents add work),
- * and the owner's buttons: approve, cancel, pause, resume, change rank.
+ * and the owner's buttons: approve, cancel, pause, resume, edit.
  */
 @RestController
 @RequestMapping("/api/tasks")
@@ -45,6 +50,7 @@ public class TaskController {
      * @param id          optional slug; made from the title when left out
      * @param every       evergreen interval such as {@code 7d} or {@code 12h}
      * @param needsReview defaults to true: the task waits for approval before it can run
+     * @param enabled     defaults to true; false keeps the task from being dispatched
      */
     public record TaskRequest(
             String id,
@@ -61,6 +67,7 @@ public class TaskController {
             String every,
             SpawnRequest spawn,
             Boolean needsReview,
+            Boolean enabled,
             String parentTaskId) {
     }
 
@@ -74,14 +81,52 @@ public class TaskController {
     public record SpawnRequest(String tier, String routeId, Boolean needsReview) {
     }
 
-    /** Body of PATCH /api/tasks/{id}. */
-    public record TaskPatch(@NotNull Integer rank) {
+    /**
+     * Body of PATCH /api/tasks/{id}, a JSON Merge Patch: only the fields to change. A field set
+     * to null goes back to its default (a deadline or an interval goes away); a nested object
+     * such as workspace is merged field by field. The id, the parent and the source cannot be
+     * changed. This record only describes the body for the API documentation; the patch is
+     * applied to the task as it is and the result is checked as a {@link TaskRequest}.
+     */
+    @Schema(description = "Fields to change (JSON Merge Patch). null resets a field to its default.")
+    public record TaskChanges(
+            @Schema(types = { "string", "null" }) String title,
+            @Schema(types = { "string", "null" }) String tier,
+            @Schema(types = { "integer", "null" }, format = "int32") Integer rank,
+            @Schema(types = { "string", "null" }) String kind,
+            @Schema(types = { "string", "null" }) String prompt,
+            @Schema(types = { "object", "null" }) WorkspaceChanges workspace,
+            @Schema(types = { "string", "null" }) String delivery,
+            @Schema(types = { "object", "null" }) EstimateChanges estimate,
+            @Schema(types = { "string", "null" }) String routeId,
+            @Schema(types = { "string", "null" }, format = "date-time") Instant deadline,
+            @Schema(types = { "string", "null" }) String every,
+            @Schema(types = { "object", "null" }) SpawnRequest spawn,
+            @Schema(types = { "boolean", "null" }) Boolean needsReview,
+            @Schema(types = { "boolean", "null" }) Boolean enabled) {
     }
 
-    private final BacklogService backlog;
+    public record WorkspaceChanges(
+            @Schema(types = { "string", "null" }) String repo,
+            @Schema(types = { "string", "null" }) String baseBranch) {
+    }
 
-    public TaskController(BacklogService backlog) {
+    public record EstimateChanges(
+            @Schema(types = { "number", "null" }, format = "double") Double costPercent,
+            @Schema(types = { "integer", "null" }, format = "int32") Integer maxMinutes) {
+    }
+
+    /** The media type of RFC 7396; plain application/json is accepted too. */
+    static final String MERGE_PATCH_JSON = "application/merge-patch+json";
+
+    private final BacklogService backlog;
+    private final JsonMapper json;
+    private final Validator validator;
+
+    public TaskController(BacklogService backlog, JsonMapper json, Validator validator) {
         this.backlog = backlog;
+        this.json = json;
+        this.validator = validator;
     }
 
     /**
@@ -101,30 +146,7 @@ public class TaskController {
     /** Files a task: writes config/tasks/&lt;id&gt;.yaml. It starts as needs_review unless needsReview is false. */
     @PostMapping
     public ResponseEntity<Task> create(@Valid @RequestBody TaskRequest request) {
-        WorkspaceRequest workspace = request.workspace();
-        EstimateRequest estimate = request.estimate();
-        SpawnRequest spawn = request.spawn();
-        Task created = backlog.create(new NewTask(
-                request.id(),
-                request.title(),
-                EnumText.parse(Tier.class, request.tier(), "tier"),
-                request.rank(),
-                EnumText.parse(TaskKind.class, request.kind(), "kind"),
-                request.prompt(),
-                workspace != null ? new Task.Workspace(workspace.repo(), workspace.baseBranch()) : null,
-                EnumText.parse(Delivery.class, request.delivery(), "delivery"),
-                estimate != null ? estimate.costPercent() : null,
-                estimate != null ? estimate.maxMinutes() : null,
-                request.routeId(),
-                request.deadline(),
-                request.every() != null ? Intervals.parse(request.every()) : null,
-                spawn != null
-                        ? new Task.Spawn(EnumText.parse(Tier.class, spawn.tier(), "spawn.tier"), spawn.routeId(),
-                                spawn.needsReview() == null || spawn.needsReview())
-                        : null,
-                request.needsReview(),
-                request.parentTaskId(),
-                TaskSource.API));
+        Task created = backlog.create(TaskRequests.toNewTask(request));
         return ResponseEntity.created(URI.create("/api/tasks/" + created.id())).body(created);
     }
 
@@ -152,9 +174,35 @@ public class TaskController {
         return backlog.resume(id);
     }
 
-    /** Changes the rank. The new rank is written into the task's YAML file. */
-    @PatchMapping("/{id}")
-    public Task patch(@PathVariable String id, @Valid @RequestBody TaskPatch patch) {
-        return backlog.setRank(id, patch.rank());
+    /**
+     * Edits a task. The body holds only the fields to change (see {@link TaskChanges}); they are
+     * merged into the task as it is, and the result is checked like a new task and written to
+     * the task's file. A change of the rank alone rewrites just the rank line of the file.
+     * 400 for a bad field or an attempt to change the id or parent, 409 while the task runs or
+     * when its file is gone.
+     */
+    @PatchMapping(path = "/{id}", consumes = { MediaType.APPLICATION_JSON_VALUE, MERGE_PATCH_JSON })
+    @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true, content = @Content(
+            mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = TaskChanges.class)))
+    public Task patch(@PathVariable String id, @RequestBody JsonNode changes) {
+        if (!changes.isObject()) {
+            throw new IllegalArgumentException("The request body must be a JSON object with the fields to change");
+        }
+        Task current = backlog.get(id);
+        JsonNode merged = JsonMergePatch.apply(json.valueToTree(TaskRequests.fromTask(current)), changes);
+        TaskRequest edited;
+        try {
+            edited = json.readerFor(TaskRequest.class)
+                    .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                    .readValue(merged);
+        } catch (JacksonException e) {
+            throw new IllegalArgumentException("The request body could not be read: "
+                    + e.getOriginalMessage().lines().findFirst().orElse(""));
+        }
+        Set<ConstraintViolation<TaskRequest>> problems = validator.validate(edited);
+        if (!problems.isEmpty()) {
+            throw new ConstraintViolationException(problems);
+        }
+        return backlog.update(id, TaskRequests.toNewTask(edited));
     }
 }

@@ -18,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -442,33 +443,103 @@ public class BacklogService {
     }
 
     /**
-     * Changes a task's rank by rewriting the {@code rank:} line of its YAML file (comments and
-     * everything else in the file stay untouched), then syncs. The rank is part of the
-     * definition, so it is stored in the file, not in the database.
+     * Changes what a task is: the new definition is written to the task's file, then synced, so
+     * the edit survives every later sync exactly like an edit made by hand. The task keeps its
+     * id, file, parent, source, status and last run.
      *
-     * @throws TaskConflictException when the task's file is gone or cannot be changed safely
+     * <p>A change of the rank alone rewrites only the {@code rank:} line, so comments and the
+     * rest of a hand-written file stay untouched. Any other change writes the whole file again
+     * in the layout of files the API writes: every field is spelled out and comments are lost.
+     * An edit that changes nothing writes nothing.
+     *
+     * <p>Not allowed: changing the id or the parent (400), editing a task while it runs, or a
+     * task whose file is gone (409). The new definition is checked like a new task: the same
+     * reader, the same rules, the route must exist.
+     *
+     * @param edited the full new definition; null fields get the defaults of a task file, except
+     *               needsReview, where null means true as for {@link #create}. Its id and
+     *               parentTaskId must be null or the task's own; its source is ignored.
+     * @throws InvalidConfigException when a field is wrong or the route does not exist
+     * @throws TaskConflictException  when the task is running or has no file any more
+     * @throws TaskNotFoundException  when there is no such task
      */
-    public synchronized Task setRank(String id, int rank) {
+    public synchronized Task update(String id, NewTask edited) {
+        sync();
         Task task = get(id);
-        Path file = task.file() == null ? null : tasksDir.resolve(task.file());
-        if (task.status() == TaskStatus.REMOVED || file == null || !Files.isRegularFile(file)) {
-            throw new TaskConflictException("Task '" + id + "' has no file in config/tasks any more.");
+        Path file = fileOf(task);
+        if (task.status() == TaskStatus.RUNNING) {
+            throw new TaskConflictException(("Cannot edit task '%s' while it runs. Wait for the run to end, "
+                    + "or cancel the run first.").formatted(id));
+        }
+        if (edited.id() != null && !edited.id().equals(id)) {
+            throw new InvalidConfigException("id cannot be changed (task '%s', got '%s')".formatted(id, edited.id()));
+        }
+        if (!Objects.equals(edited.parentTaskId(), task.parentTaskId())) {
+            throw new InvalidConfigException("parentTaskId cannot be changed: it says which template filed the task");
+        }
+
+        NewTask kept = new NewTask(id, edited.title(), edited.tier(), edited.rank(), edited.kind(), edited.prompt(),
+                edited.workspace(), edited.delivery(), edited.costPercent(), edited.maxMinutes(), edited.routeId(),
+                edited.deadline(), edited.every(), edited.spawn(), edited.needsReview(), edited.enabled(),
+                task.parentTaskId(), task.source());
+        String yaml = TaskFileWriter.toYaml(id, kept);
+        TaskDefinition definition = taskReader.parse(task.file(), yaml);
+        Set<String> knownTaskIds = tasks.findAll().stream().map(Task::id).collect(Collectors.toSet());
+        String problem = referenceProblem(definition, activeRouteIds(), knownTaskIds);
+        if (problem != null) {
+            throw new InvalidConfigException(problem);
+        }
+
+        TaskDefinition current = task.definition();
+        if (definition.equals(current)) {
+            return task;
         }
         try {
-            String changed = TaskFileWriter.withRank(Files.readString(file), rank);
-            TaskDefinition check = taskReader.parse(task.file(), changed);
-            if (!check.id().equals(id) || check.rank() != rank) {
-                throw new InvalidConfigException("the rank line could not be found");
+            if (definition.equals(withRank(current, definition.rank()))) {
+                rewriteRank(task, file, definition.rank());
+            } else {
+                Files.writeString(file, yaml, StandardCharsets.UTF_8);
             }
-            Files.writeString(file, changed, StandardCharsets.UTF_8);
-        } catch (InvalidConfigException e) {
-            throw new TaskConflictException("Could not change the rank in tasks/%s (%s). Fix the file by hand."
-                    .formatted(task.file(), e.getMessage()));
         } catch (IOException e) {
             throw new UncheckedIOException("Could not rewrite " + file, e);
         }
         sync();
         return get(id);
+    }
+
+    /** The task's file in config/tasks. @throws TaskConflictException when the task has none any more */
+    private Path fileOf(Task task) {
+        Path file = task.file() == null ? null : tasksDir.resolve(task.file());
+        if (task.status() == TaskStatus.REMOVED || file == null || !Files.isRegularFile(file)) {
+            throw new TaskConflictException("Task '" + task.id() + "' has no file in config/tasks any more.");
+        }
+        return file;
+    }
+
+    private static TaskDefinition withRank(TaskDefinition d, int rank) {
+        return new TaskDefinition(d.id(), d.title(), d.tier(), rank, d.kind(), d.prompt(), d.workspace(), d.delivery(),
+                d.estimate(), d.routeId(), d.parentTaskId(), d.needsReview(), d.enabled(), d.deadline(), d.every(),
+                d.spawn(), d.source(), d.file());
+    }
+
+    /**
+     * Changes the rank by rewriting the {@code rank:} line of the task's file; comments and
+     * everything else in the file stay untouched.
+     *
+     * @throws TaskConflictException when the line cannot be changed safely
+     */
+    private void rewriteRank(Task task, Path file, int rank) throws IOException {
+        String changed = TaskFileWriter.withRank(Files.readString(file), rank);
+        try {
+            TaskDefinition check = taskReader.parse(task.file(), changed);
+            if (!check.id().equals(task.id()) || check.rank() != rank) {
+                throw new InvalidConfigException("the rank line could not be found");
+            }
+        } catch (InvalidConfigException e) {
+            throw new TaskConflictException("Could not change the rank in tasks/%s (%s). Fix the file by hand."
+                    .formatted(task.file(), e.getMessage()));
+        }
+        Files.writeString(file, changed, StandardCharsets.UTF_8);
     }
 
     /**

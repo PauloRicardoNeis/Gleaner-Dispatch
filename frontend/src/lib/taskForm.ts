@@ -1,7 +1,9 @@
-// The "Add task" form as data: what the fields hold, and how they become the body of
-// POST /api/tasks. Empty optional fields are left out so the backend applies its defaults.
+// The task form as data: what the fields hold, how a new task becomes the body of
+// POST /api/tasks (empty optional fields are left out so the backend applies its defaults),
+// and how an edit becomes the body of PATCH /api/tasks/{id} (only the fields that changed;
+// an emptied field is sent as null, which takes it back to its default).
 // Tested in taskForm.test.ts.
-import type { TaskRequest } from "../api/client";
+import type { Task, TaskEdit, TaskRequest } from "../api/client";
 
 /** Every field of the form as the browser holds it: text inputs are strings. */
 export interface TaskFormValues {
@@ -21,6 +23,8 @@ export interface TaskFormValues {
   /** "7d", "12h", ... or empty. */
   every: string;
   needsReview: boolean;
+  /** False: the task is listed but never dispatched. */
+  enabled: boolean;
 }
 
 export const EMPTY_TASK_FORM: TaskFormValues = {
@@ -38,6 +42,7 @@ export const EMPTY_TASK_FORM: TaskFormValues = {
   deadline: "",
   every: "",
   needsReview: true,
+  enabled: true,
 };
 
 /** How a code task can be delivered. Chat and asset tasks always go to the outbox as a file. */
@@ -77,6 +82,9 @@ export function toTaskRequest(values: TaskFormValues): TaskFormResult {
     tier: values.tier,
     needsReview: values.needsReview,
   };
+  if (!values.enabled) {
+    request.enabled = false;
+  }
   const rank = optionalNumber(values.rank);
   if (rank !== undefined) {
     request.rank = rank;
@@ -99,6 +107,91 @@ export function toTaskRequest(values: TaskFormValues): TaskFormResult {
     request.every = every;
   }
   return { request };
+}
+
+/** The form filled in with what a task is now, for editing it. */
+export function taskToFormValues(task: Task): TaskFormValues {
+  return {
+    title: task.title ?? "",
+    kind: (task.kind ?? "CODE").toLowerCase() as TaskFormValues["kind"],
+    prompt: task.prompt ?? "",
+    tier: (task.tier ?? "BACKLOG").toLowerCase() as TaskFormValues["tier"],
+    rank: task.rank != null ? String(task.rank) : "",
+    repo: task.workspace?.repo ?? "",
+    baseBranch: task.workspace?.baseBranch ?? "",
+    delivery: (task.delivery ?? "").toLowerCase(),
+    costPercent: task.estimate?.costPercent != null ? String(task.estimate.costPercent) : "",
+    maxMinutes: task.estimate?.maxMinutes != null ? String(task.estimate.maxMinutes) : "",
+    routeId: task.routeId ?? "",
+    deadline: task.deadline != null ? task.deadline.slice(0, 10) : "",
+    every: task.every != null ? everyText(task.every) : "",
+    needsReview: task.needsReview === true,
+    enabled: task.enabled !== false,
+  };
+}
+
+/** Either the changes to send (possibly none), or the first problem found in the form. */
+export type TaskEditResult = { changes: TaskEdit; error?: undefined } | { changes?: undefined; error: string };
+
+/**
+ * What an edit changes: the form is checked like a new task, then compared field by field
+ * with the task as it is, and only the fields that differ are sent. So a rank change sends
+ * only the rank (the backend then keeps the comments of a hand-written file), and a deadline
+ * with a time of day stays as it is unless its date is changed.
+ */
+export function toTaskChanges(values: TaskFormValues, task: Task): TaskEditResult {
+  const checked = toTaskRequest(values);
+  if (checked.error != null) {
+    return { error: checked.error };
+  }
+  const wanted = editableFields(values);
+  const current = editableFields(taskToFormValues(task));
+  const changes: Record<string, unknown> = {};
+  for (const key of Object.keys(wanted) as (keyof EditableFields)[]) {
+    if (JSON.stringify(wanted[key]) !== JSON.stringify(current[key])) {
+      changes[key] = wanted[key];
+    }
+  }
+  return { changes: changes as TaskEdit };
+}
+
+/** Every field the form can change, as the API reads it; an empty field is null (the default). The form has no spawn settings. */
+type EditableFields = Record<Exclude<keyof TaskEdit, "spawn">, unknown>;
+
+function editableFields(values: TaskFormValues): EditableFields {
+  const code = values.kind === "code";
+  return {
+    title: values.title.trim(),
+    kind: values.kind,
+    prompt: values.prompt.trim(),
+    tier: values.tier,
+    rank: optionalNumber(values.rank) ?? null,
+    workspace: code ? { repo: values.repo.trim(), baseBranch: optionalText(values.baseBranch) ?? null } : null,
+    delivery: code ? (optionalText(values.delivery) ?? null) : null,
+    estimate: { costPercent: optionalNumber(values.costPercent) ?? null, maxMinutes: optionalNumber(values.maxMinutes) ?? null },
+    routeId: optionalText(values.routeId) ?? null,
+    // A bare date means 00:00 UTC that day, as in the YAML files.
+    deadline: values.deadline !== "" ? `${values.deadline}T00:00:00Z` : null,
+    every: values.tier === "evergreen" ? (optionalText(values.every) ?? null) : null,
+    needsReview: values.needsReview,
+    enabled: values.enabled,
+  };
+}
+
+/** The backend sends `every` as an ISO-8601 duration; the form and the YAML write "7d", "12h", "90m". */
+export function everyText(isoDuration: string): string {
+  const match = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?$/.exec(isoDuration);
+  if (match === null) {
+    return "";
+  }
+  const minutes = (Number(match[1] ?? 0) * 24 + Number(match[2] ?? 0)) * 60 + Number(match[3] ?? 0);
+  if (minutes === 0) {
+    return "";
+  }
+  if (minutes % (24 * 60) === 0) {
+    return `${minutes / (24 * 60)}d`;
+  }
+  return minutes % 60 === 0 ? `${minutes / 60}h` : `${minutes}m`;
 }
 
 function optionalText(value: string): string | undefined {

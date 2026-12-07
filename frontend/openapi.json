@@ -400,7 +400,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TaskPatch"
+                "$ref": "#/components/schemas/TaskChanges"
               }
             }
           },
@@ -1060,6 +1060,9 @@
           "needsReview": {
             "type": "boolean"
           },
+          "enabled": {
+            "type": "boolean"
+          },
           "parentTaskId": {
             "type": "string"
           }
@@ -1607,17 +1610,136 @@
           }
         }
       },
-      "TaskPatch": {
+      "EstimateChanges": {
         "type": "object",
         "properties": {
-          "rank": {
-            "type": "integer",
+          "costPercent": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "maxMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int32"
           }
-        },
-        "required": [
-          "rank"
-        ]
+        }
+      },
+      "TaskChanges": {
+        "type": "object",
+        "description": "Fields to change (JSON Merge Patch). null resets a field to its default.",
+        "properties": {
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tier": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rank": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prompt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workspace": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "$ref": "#/components/schemas/WorkspaceChanges"
+          },
+          "delivery": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "estimate": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "$ref": "#/components/schemas/EstimateChanges"
+          },
+          "routeId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deadline": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "every": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "spawn": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "$ref": "#/components/schemas/SpawnRequest"
+          },
+          "needsReview": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      "WorkspaceChanges": {
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "baseBranch": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       },
       "UsageWindow": {
         "type": "object",
