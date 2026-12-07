@@ -24,7 +24,7 @@ import java.util.stream.Stream;
  * missing from our list, and once its parent is dead it can no longer be found. So on Linux
  * and macOS the tree is frozen first (SIGSTOP, which a process cannot ignore and under which
  * it cannot start anything), then listed again until no new process turns up, and only then
- * told to stop.
+ * killed, without being woken up again.
  *
  * <p>Windows cannot freeze a process, but it remembers who started a process even after the
  * starter is gone. So there the tree is killed as listed, and then swept: anything started by
@@ -43,26 +43,33 @@ public final class ProcessTree {
     }
 
     /**
-     * Asks the process and all its descendants to stop (SIGTERM on Linux and macOS, so they can
-     * clean up; on Windows that is already a kill), waits up to {@code grace}, then kills whatever
-     * is still alive.
+     * Kills the process and all its descendants, then waits up to {@code grace} for them to be
+     * gone.
+     *
+     * <p>On Linux and macOS the tree is frozen first and then killed while still frozen, so no
+     * process in it runs again. It used to be asked to stop (SIGTERM) and woken up, to give it a
+     * chance to clean up. But a process that is woken up can start a child in its last moments,
+     * after it was listed and before it ends; that child is handed to the system's init process,
+     * where nothing can tell it came from this tree, and it keeps running. A program with several
+     * threads (a JVM, Node) does exactly that while it shuts down. The flaky ProcessTreeTest
+     * showed it on CI about one run in four. Agents are killed by cancel, time-out and shutdown
+     * only, where leaving nothing running matters more than a tidy exit; on Windows a stop was
+     * always a kill.
      */
     public static void kill(Process process, Duration grace) {
         Set<ProcessHandle> all = freeze(process.toHandle());
-        // A frozen process receives the request to stop as soon as it is woken again.
-        all.forEach(ProcessHandle::destroy);
-        signal("CONT", all);
+        // SIGKILL reaches a frozen process at once, and it never runs again.
+        all.forEach(ProcessHandle::destroyForcibly);
+        if (WINDOWS) {
+            sweep(all);
+        }
         CompletableFuture<?>[] exits = all.stream().map(ProcessHandle::onExit).toArray(CompletableFuture[]::new);
         try {
             CompletableFuture.allOf(exits).get(grace.toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException | ExecutionException e) {
-            // some are still alive; they are killed below
+            all.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-        }
-        all.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
-        if (WINDOWS) {
-            sweep(all);
         }
     }
 
