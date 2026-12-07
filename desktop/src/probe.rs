@@ -6,7 +6,7 @@
 //! the answer alone (a `plans` list and a `lastTickAt` field).
 
 use std::io;
-use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -78,6 +78,9 @@ pub fn probe(port: u16, timeout: Duration) -> Occupant {
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     match TcpStream::connect_timeout(&address, timeout) {
         Err(e) if e.kind() == io::ErrorKind::ConnectionRefused => return Occupant::Free,
+        // Windows retries a refused connection for about two seconds, so a free port can look
+        // like one that does not answer. If the port can be taken, nobody listens on it.
+        Err(_) if TcpListener::bind(address).is_ok() => return Occupant::Free,
         Err(e) => return Occupant::Other(format!("could not connect: {e}")),
         Ok(_) => {}
     }
@@ -149,6 +152,8 @@ mod tests {
     fn probing_a_closed_port_finds_it_free() {
         let port = crate::port::free_port().unwrap();
         assert_eq!(probe(port, Duration::from_secs(2)), Occupant::Free);
+        // Even with a timeout far too short for Windows to give up on the connection.
+        assert_eq!(probe(port, Duration::from_millis(50)), Occupant::Free);
     }
 
     /// A tiny HTTP server that answers every request with `body`, on a port of its own.
