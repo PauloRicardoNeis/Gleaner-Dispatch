@@ -116,7 +116,15 @@ final class FakeBackend implements AutoCloseable {
         ByteArrayOutputStream err = new ByteArrayOutputStream();
         int exitCode = GleanerCli.run(args, env, new PrintStream(out, true, StandardCharsets.UTF_8),
                 new PrintStream(err, true, StandardCharsets.UTF_8), Clock.fixed(NOW, ZoneOffset.UTC), ZONE);
-        return new Result(exitCode, out.toString(StandardCharsets.UTF_8), err.toString(StandardCharsets.UTF_8));
+        return new Result(exitCode, printed(out), printed(err));
+    }
+
+    /**
+     * What was printed, with every line ending as {@code \n}. The command line ends its lines the
+     * way the system does ({@code \r\n} on Windows), and the tests should read the same everywhere.
+     */
+    private static String printed(ByteArrayOutputStream stream) {
+        return stream.toString(StandardCharsets.UTF_8).replace("\r\n", "\n");
     }
 
     @Override
