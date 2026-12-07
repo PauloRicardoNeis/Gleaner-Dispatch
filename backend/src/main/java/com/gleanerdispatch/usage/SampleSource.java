@@ -8,6 +8,8 @@ public enum SampleSource {
     CLI,
     /** Parsed from local log files. */
     LOGS,
+    /** Sent by Claude Code's status line command (the rate limits it shows you). */
+    STATUSLINE,
     /** Measured before and after one of this app's own runs. */
     OWN_RUNS,
     /** Typed in by a person. */
