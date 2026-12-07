@@ -16,6 +16,13 @@ server:
   port: ${GLEANER_PORT:8080}
 
 gleaner:
+  api:
+    # The names a request may be addressed to (the Host header, any port). Keeps web sites in your
+    # browser out of this API.
+    allowed-hosts: localhost,127.0.0.1,::1
+    # A web page may change something only when it was served from the address the request goes to
+    # (the dashboard, the desktop window) or from one of these origins: Vite's dev server.
+    allowed-origins: http://localhost:5173,http://127.0.0.1:5173
   # Hand-edited YAML (plans.yaml, routes.yaml, tasks/) lives in config-dir; the database, transcripts
   # and the outbox in data-dir. Both sit in the app's home folder, which is found by itself: the
   # folder with config/plans.yaml in it, at or above the jar or the folder you start the app from

@@ -95,6 +95,7 @@ Legend: `[x]` done, `[~]` built but not yet proven against the real provider or 
 - [ ] Windows: no real Claude Code or Codex run has been made there; everything about starting agents is proven with fake programs only
 - [ ] The Codex sandbox was not tried: what `workspace-write` really allows, and whether it is enforced on Windows
 - [x] `main` branch exists and CI runs on GitHub (Linux and Windows for the backend)
+- [x] Web pages in a browser could reach the local API (a cross-site POST to 127.0.0.1 needs no preflight, so a site could press "run now"; DNS rebinding could read it): requests must be addressed to localhost and changes must not come from another site (`LocalOriginGuard`)
 
 ## Things only Paulo can check
 
