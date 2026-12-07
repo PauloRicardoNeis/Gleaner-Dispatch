@@ -33,6 +33,7 @@ log = { version = "0.4", features = ["std"] }
 # crate but does not pass clicks on).
 notify-rust = "4.19"
 auto-launch = "0.6"
+tauri-plugin-updater = "2"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

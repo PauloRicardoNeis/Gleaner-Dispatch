@@ -68,6 +68,7 @@ given the same way (see "Settings" in [service.md](service.md)), for example
 | Open Gleaner Dispatch | Shows the window. A click on the icon does the same (Windows, macOS). |
 | Pause all / Resume dispatch | Switches the dispatcher's "pause everything" on or off. The label shows the real state, read from the backend every 10 seconds and after each click; it is greyed out while no backend answers. |
 | Notifications ▸ | One tick box per kind of notification (see "Notifications"). Unticking one stops that kind; the choice is saved in `desktop-settings.json`. |
+| Check for updates… | Only there once updates are switched on (see "Updates"); today it is not shown. |
 | Start at sign-in | When ticked, the app starts when you sign in, hidden in the tray (it runs with `--hidden`, so no window opens). See "Start at sign-in". |
 | Open log folder | The folder with `backend.log` and `desktop.log` (for an attached copy, that copy's own log folder when it says where it is). |
 | Open config folder | The folder with `plans.yaml` (same rule). |
@@ -279,6 +280,7 @@ desktop/
 │  ├─ follower.rs     reads the event log and remembers where it is
 │  ├─ notify.rs       shows a notification and waits for its click
 │  ├─ sign_in.rs      the "start at sign-in" entry
+│  ├─ updates.rs      whether the updater is switched on
 │  ├─ api.rs          the few HTTP calls the shell makes
 │  ├─ logfile.rs      the capped log files
 │  ├─ settings.rs     desktop-settings.json and desktop-state.json
@@ -292,6 +294,58 @@ desktop/
 **One version number.** The project's version is in `version.json` at the top of the repository.
 The backend's Gradle build reads it, and so does `desktop/tauri.conf.json`. `desktop/Cargo.toml`
 says 0.0.0 on purpose; it is not the app's version.
+
+## Updates
+
+The app can update itself with Tauri's updater, but it is **off**: two things it needs are not in
+the repository, on purpose. Until both are set, the updater is not even started and the tray has
+no **Check for updates…** item (`desktop/src/updates.rs` decides).
+
+How it works once on: **Check for updates…** downloads a small file, `latest.json`, from an
+address you choose. It names the newest version and, per system, an update file with its
+signature. If that version is newer, the app asks; on yes it downloads the file, checks the
+signature against the public key built into the app, installs it, and restarts. A file whose
+signature does not match is refused, so whoever controls the address still cannot push
+arbitrary programs: only files signed with your private key install.
+
+To switch it on:
+
+1. **Make a key pair**, on your own computer, once:
+   `cd desktop && npx tauri signer generate -w ~/.tauri/gleaner-dispatch.key`.
+   It asks for a password (use one) and writes the private key to that file and the public key
+   to `gleaner-dispatch.key.pub`. Keep the private key out of the repository and back it up:
+   losing it means installed copies can no longer be updated, only reinstalled.
+2. **Give the private key to the release workflow**: on GitHub, Settings → Secrets and variables
+   → Actions → New repository secret, `TAURI_SIGNING_PRIVATE_KEY` with the content of the key
+   file, and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` with its password. With these set,
+   `.github/workflows/release.yml` adds `desktop/tauri.updater.json` to the build, which makes
+   the signed update files, and attaches them and `latest.json` to the draft release. Without
+   them it builds the installers only, as now.
+3. **Put the public key and the address in `desktop/tauri.conf.json`**:
+
+   ```json
+   "plugins": {
+     "updater": {
+       "pubkey": "<the content of gleaner-dispatch.key.pub>",
+       "endpoints": ["https://github.com/PauloRicardoNeis/Gleaner-Dispatch/releases/latest/download/latest.json"],
+       "requireSignedVersion": true
+     }
+   }
+   ```
+
+   The address above works only if the repository (or at least its releases) is public: the
+   app downloads without signing in to GitHub. For a private repository, publish `latest.json`
+   and the update files somewhere the app can reach (any static file host).
+   `requireSignedVersion` stops an old, genuinely signed release being offered as new.
+4. **Release** as in "Installers" (bump `version.json`, push a tag `v<version>`, check and
+   publish the draft). Copies installed from that version on can update to later ones; copies
+   installed before it have no key and must be updated by hand once.
+
+On Windows the update runs the NSIS installer quietly; on macOS it replaces the .app; on Linux
+only the AppImage updates itself (a .deb is updated with the next .deb).
+
+None of this was run: no key exists, no update file was ever built, and the tray item was never
+shown. What is tested is the decision to keep it off (`updates.rs`).
 
 ## Uninstalling
 
@@ -374,5 +428,7 @@ Linux cloud sandbox with a virtual screen; "built but never run" means exactly t
 | The tray hint notification | built but never run | built but never run | built but never run |
 | Start at sign-in: the entry is written and removed, path with spaces and accents (`sign_in` test) | run in CI | run in CI, and by me | run in CI |
 | Start at sign-in: the app really starts at sign-in, hidden | never tried | never tried | never tried |
+| Updates: off without an address and key (`updates` tests) | run in CI | run in CI, and by me | run in CI |
+| Updates: update files built, an update checked, installed, restarted | never run (no key exists, on purpose) | never run | never run |
 | Quit with a run in progress (the question) | built but never run | built but never run | built but never run |
 | Killing the real app with a real backend | not tried | not tried (only with fakes) | not tried |

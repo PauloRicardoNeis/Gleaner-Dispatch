@@ -83,6 +83,8 @@ Legend: `[x]` done, `[~]` built but not yet proven against the real provider or 
       notification was ever seen on screen or clicked
 - [~] Desktop "Start at sign-in" (tray tick box; Run key, launch agent or XDG autostart entry);
       writing and removing the entry is tested on all three systems, a real sign-in never tried
+- [ ] Desktop updates: wired but off until a signing key and an update address exist (steps in
+      docs/desktop.md, "Updates"; only Paulo can make the key and add the secret)
 - [~] Run as a background service on login (`service/`, see docs/service.md; the Windows scripts were tried with a throw-away copy, the scheduled task was never registered, and the Linux and macOS templates are untried)
 
 ## Known gaps and follow-ups

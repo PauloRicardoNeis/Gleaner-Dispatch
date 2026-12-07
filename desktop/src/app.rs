@@ -27,7 +27,7 @@ use crate::settings::Settings;
 use crate::sign_in::{self, SignIn};
 use crate::supervisor::{Config, Phase, Supervisor};
 use crate::tray::{self, Tray};
-use crate::{desktop_log, logfile, notify, port, resources, settings, status_page};
+use crate::{desktop_log, logfile, notify, port, resources, settings, status_page, updates};
 
 const WINDOW: &str = "main";
 const API_TIMEOUT: Duration = Duration::from_secs(10);
@@ -52,6 +52,8 @@ struct Shell {
     identifier: String,
     /// The "start at sign-in" entry; None when this system's entry cannot be managed.
     sign_in: Option<SignIn>,
+    /// True when an update address and key are configured, so the updater runs.
+    updates: bool,
     quitting: AtomicBool,
     /// Makes each load of the start-up page a new address, so it is really reloaded.
     page_loads: AtomicU64,
@@ -91,7 +93,13 @@ impl Shell {
 
 pub fn run() {
     let args = Args::parse(std::env::args_os());
-    let app = tauri::Builder::default()
+    let context = tauri::generate_context!();
+    let updates = updates::configured(context.config().plugins.0.get("updater"));
+    let mut builder = tauri::Builder::default();
+    if updates {
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    }
+    let app = builder
         // First, so a second start hands its arguments to this copy and ends before anything else.
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             let args = Args::parse(argv);
@@ -114,7 +122,7 @@ pub fn run() {
             start_up_page(context.app_handle(), request.uri().path())
         })
         .setup(move |app| {
-            setup(app.handle(), args);
+            setup(app.handle(), args, updates);
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -128,7 +136,7 @@ pub fn run() {
                 }
             }
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("the app could not be built");
 
     app.run(|app, event| match event {
@@ -150,7 +158,7 @@ pub fn run() {
     });
 }
 
-fn setup(app: &AppHandle, args: Args) {
+fn setup(app: &AppHandle, args: Args, updates: bool) {
     let version = app.package_info().version.to_string();
     // The roaming data folder on Windows (%APPDATA%), not the local one: the installer puts the
     // program itself in %LOCALAPPDATA%\Gleaner Dispatch, and an uninstall or update must never
@@ -177,6 +185,7 @@ fn setup(app: &AppHandle, args: Args) {
         settings: Mutex::new(settings.clone()),
         identifier: app.config().identifier.clone(),
         sign_in: make_sign_in(app),
+        updates,
         quitting: AtomicBool::new(false),
         page_loads: AtomicU64::new(0),
     });
@@ -213,7 +222,7 @@ fn setup(app: &AppHandle, args: Args) {
 
     let preferred = port::preferred(std::env::var("GLEANER_PORT").ok().as_deref(), settings.port);
 
-    match Tray::build(app, &settings, on_tray_menu, open_window) {
+    match Tray::build(app, &settings, updates, on_tray_menu, open_window) {
         Ok(tray) => {
             let _ = app.state::<Shell>().tray.set(tray);
         }
@@ -378,12 +387,98 @@ fn on_tray_menu(app: &AppHandle, id: &str) {
         tray::ids::CONFIG => open_folder(app, &shell.folders().0),
         tray::ids::QUIT => request_quit(app.clone()),
         tray::ids::SIGN_IN => toggle_sign_in(app),
+        tray::ids::UPDATES if shell.updates => {
+            let app = app.clone();
+            std::thread::spawn(move || check_for_updates(&app));
+        }
         other => {
             if let Some(kind) = tray::ids::notify_kind(other) {
                 toggle_notifications(app, kind);
             }
         }
     }
+}
+
+/// Asks the update address for a newer version and, if there is one and the owner agrees,
+/// installs it and starts the new version. Only reachable when the updater is configured.
+fn check_for_updates(app: &AppHandle) {
+    use tauri_plugin_updater::UpdaterExt;
+    let checked = tauri::async_runtime::block_on(async {
+        app.updater()
+            .map_err(|e| e.to_string())?
+            .check()
+            .await
+            .map_err(|e| e.to_string())
+    });
+    let update = match checked {
+        Ok(Some(update)) => update,
+        Ok(None) => {
+            tell(
+                app,
+                "No update",
+                "This is the newest version of Gleaner Dispatch.",
+            );
+            return;
+        }
+        Err(e) => {
+            log::warn!("checking for updates failed: {e}");
+            tell(app, "Could not check for updates", &e);
+            return;
+        }
+    };
+    let question = format!(
+        "Gleaner Dispatch {} is available (this is {}). Install it now? The app quits, which \
+         stops the backend it started and any run in progress, and starts again.",
+        update.version, update.current_version
+    );
+    if !ask(
+        app,
+        "Update Gleaner Dispatch?",
+        &question,
+        "Install and restart",
+    ) {
+        return;
+    }
+    let installed = tauri::async_runtime::block_on(update.download_and_install(|_, _| {}, || {}));
+    match installed {
+        Ok(()) => {
+            log::info!("installed version {}; restarting", update.version);
+            let shell = app.state::<Shell>();
+            shell.quitting.store(true, Ordering::SeqCst);
+            if let Some(supervisor) = shell.supervisor.get() {
+                supervisor.stop(STOP_GRACE + Duration::from_secs(15));
+            }
+            app.restart();
+        }
+        Err(e) => {
+            log::warn!("installing the update failed: {e}");
+            tell(app, "The update was not installed", &e.to_string());
+        }
+    }
+}
+
+fn tell(app: &AppHandle, title: &str, message: &str) {
+    let mut dialog = app.dialog().message(message).title(title);
+    if let Some(window) = app.get_webview_window(WINDOW) {
+        dialog = dialog.parent(&window);
+    }
+    dialog.blocking_show();
+}
+
+fn ask(app: &AppHandle, title: &str, message: &str, yes: &str) -> bool {
+    open_window(app);
+    let mut dialog =
+        app.dialog()
+            .message(message)
+            .title(title)
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                yes.into(),
+                "Not now".into(),
+            ));
+    if let Some(window) = app.get_webview_window(WINDOW) {
+        dialog = dialog.parent(&window);
+    }
+    dialog.blocking_show()
 }
 
 fn make_sign_in(app: &AppHandle) -> Option<SignIn> {

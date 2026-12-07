@@ -24,5 +24,6 @@ pub mod sign_in;
 pub mod status_page;
 pub mod supervisor;
 pub mod tray;
+pub mod updates;
 
 pub use app::run;

@@ -18,6 +18,7 @@ pub mod ids {
     pub const CONFIG: &str = "open-config";
     pub const QUIT: &str = "quit";
     pub const SIGN_IN: &str = "start-at-sign-in";
+    pub const UPDATES: &str = "check-for-updates";
     /// Followed by a notification kind's key: "notify-runs", "notify-review", ...
     pub const NOTIFY_PREFIX: &str = "notify-";
 
@@ -83,6 +84,7 @@ impl<R: Runtime> Tray<R> {
     pub fn build(
         app: &AppHandle<R>,
         settings: &Settings,
+        updates: bool,
         on_menu: impl Fn(&AppHandle<R>, &str) + Send + Sync + 'static,
         on_icon_click: impl Fn(&AppHandle<R>) + Send + Sync + 'static,
     ) -> tauri::Result<Tray<R>> {
@@ -129,9 +131,25 @@ impl<R: Runtime> Tray<R> {
                 &MenuItem::with_id(app, ids::LOGS, "Open log folder", true, None::<&str>)?,
                 &MenuItem::with_id(app, ids::CONFIG, "Open config folder", true, None::<&str>)?,
                 &PredefinedMenuItem::separator(app)?,
-                &MenuItem::with_id(app, ids::QUIT, "Quit Gleaner Dispatch", true, None::<&str>)?,
             ],
         )?;
+        if updates {
+            // Only when an update address and key are configured (see updates.rs).
+            menu.append(&MenuItem::with_id(
+                app,
+                ids::UPDATES,
+                "Check for updates…",
+                true,
+                None::<&str>,
+            )?)?;
+        }
+        menu.append(&MenuItem::with_id(
+            app,
+            ids::QUIT,
+            "Quit Gleaner Dispatch",
+            true,
+            None::<&str>,
+        )?)?;
         let mut builder = TrayIconBuilder::with_id("main")
             .menu(&menu)
             .tooltip(&first.tooltip)

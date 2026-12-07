@@ -75,13 +75,30 @@ jobs:
       - name: Tauri command-line tool
         working-directory: desktop
         run: npm ci
+      # Update files (signed copies of the installers, and latest.json listing them) are made
+      # only when the repository has the secret TAURI_SIGNING_PRIVATE_KEY; without it the release
+      # has the installers alone. docs/desktop.md, "Updates", says how to set it up.
+      - name: Update files, if a signing key is set
+        id: updater
+        env:
+          HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+        run: |
+          if [ "$HAS_KEY" = "true" ]; then
+            echo "config=--config tauri.updater.json" >> "$GITHUB_OUTPUT"
+          else
+            echo "No TAURI_SIGNING_PRIVATE_KEY secret: building without update files."
+            echo "config=" >> "$GITHUB_OUTPUT"
+          fi
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: desktop
           tauriScript: npx tauri
-          args: --bundles ${{ matrix.bundles }} --config tauri.bundle.json
+          args: --bundles ${{ matrix.bundles }} --config tauri.bundle.json ${{ steps.updater.outputs.config }}
+          includeUpdaterJson: true
           tagName: ${{ github.ref_name }}
           releaseName: Gleaner Dispatch ${{ github.ref_name }}
           releaseBody: "Installers for Windows, Linux and macOS. Read docs/desktop.md before installing; the macOS app is not signed."
