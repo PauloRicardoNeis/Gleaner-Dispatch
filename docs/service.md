@@ -13,6 +13,10 @@ The scripts are in `service/`, one folder per system:
 | Linux | A systemd user unit | `service/linux/gleaner-dispatch.service` | **No**: a template written from the systemd documentation |
 | macOS | A launchd agent | `service/macos/com.gleanerdispatch.plist` | **No**: a template written from the launchd documentation |
 
+If you use the desktop app ([desktop.md](desktop.md)), you do not need these scripts: the app
+can start at sign-in itself. Install one or the other, not both. If both run anyway, the desktop
+app finds the copy these scripts started on the port, shows it, and never stops it.
+
 All three run the app as **you**, not as a system service: it needs your sign-ins to Claude Code
 and Codex, which live in your home folder. None needs administrator rights. And all three start
 it only once you have signed in: it does not run while the computer sits at the sign-in screen.

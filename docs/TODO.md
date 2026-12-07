@@ -75,6 +75,9 @@ Legend: `[x]` done, `[~]` built but not yet proven against the real provider or 
 - [ ] Gemini usage collector (source still to verify)
 - [ ] Cloud agent executors (Claude Code on the web, Codex cloud)
 - [ ] Asset deliverables
+- [~] Desktop app (`desktop/`, Tauri 2): window and tray around a backend it starts on a bundled
+      Java runtime, or attaches to; see docs/desktop.md for what was run where (the tray and the
+      Windows and macOS windows were never looked at by a person)
 - [~] Run as a background service on login (`service/`, see docs/service.md; the Windows scripts were tried with a throw-away copy, the scheduled task was never registered, and the Linux and macOS templates are untried)
 
 ## Known gaps and follow-ups
@@ -111,3 +114,5 @@ dashboard, the command line and a failing run all behaved.
 - [ ] Reading Claude usage every 2 minutes during a run does not hit a rate limit
 - [ ] A week of dry-run decisions looks sensible before switching `gleaner.dispatch.mode` to `live`
 - [ ] Caution numbers, after a week or two of real readings
+- [ ] The desktop app on Windows: install, window, tray, Quit with a run in progress
+      (steps in docs/desktop.md, "First things to try on Windows")

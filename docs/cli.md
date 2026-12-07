@@ -10,7 +10,7 @@ command answers in about a second.
 Build once, start the backend, then use the wrapper script in the repo root:
 
 ```bash
-cd backend && ./gradlew build     # builds backend/build/libs/gleaner-dispatch-0.1.0-SNAPSHOT.jar
+cd backend && ./gradlew build     # builds backend/build/libs/gleaner-dispatch-0.1.0.jar
 ./gradlew bootRun                 # or, from the repo root: ./gleaner serve
 ```
 

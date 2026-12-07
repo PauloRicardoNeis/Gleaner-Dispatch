@@ -33,7 +33,7 @@ cd ..
 `gleaner serve` runs the built jar from `backend/` with the first Java 21 it finds
 (`GLEANER_JAVA_HOME`, `JAVA_HOME`, the `PATH`; on Windows also `%USERPROFILE%\.jdks` and the JDK
 folders under Program Files), skipping older ones. When `java` on your `PATH` is already 21,
-`java -jar build/libs/gleaner-dispatch-0.1.0-SNAPSHOT.jar` from `backend/` does the same.
+`java -jar build/libs/gleaner-dispatch-0.1.0.jar` from `backend/` does the same.
 The app finds its `config/` and `data/` folders by itself, wherever it is started from;
 `GLEANER_HOME` (the folder that holds `config/`), `GLEANER_CONFIG_DIR` and `GLEANER_DATA_DIR`
 override that.
@@ -48,6 +48,14 @@ the command line but no dashboard. Stop it with Ctrl+C. Data stays in `data/` (a
 transcripts, the outbox; not in Git). The API listens on 127.0.0.1 only, since there is no login.
 
 In IntelliJ IDEA: File → Open → pick the `backend` folder, then run `GleanerDispatchApplication`.
+
+### As a desktop app
+
+`desktop/` holds a desktop app for Windows, Linux and macOS: a window with the dashboard and an
+icon in the tray, with its own Java inside, so nothing else needs to be installed. It starts the
+backend itself, or shows the one already running on the port. Its installers are built by CI.
+[docs/desktop.md](docs/desktop.md) explains where it keeps its files, what the tray does, how to
+build it yourself, and what has and has not been tried on each system.
 
 ### Keep it running
 
@@ -127,6 +135,7 @@ Tasks filed this way wait as `needs_review` until you approve them.
 | How agents are run and fenced in | [docs/runner.md](docs/runner.md) |
 | Every command of `./gleaner` | [docs/cli.md](docs/cli.md) |
 | Starting it at sign-in and keeping it running | [docs/service.md](docs/service.md) |
+| The desktop app (window, tray, installers) | [docs/desktop.md](docs/desktop.md) |
 | Working on the dashboard | [frontend/README.md](frontend/README.md) |
 
 Settings live in `backend/src/main/resources/application.yaml`, with a comment on each. The port,
@@ -153,7 +162,9 @@ frontend/        React + TypeScript web dashboard; API types generated from the 
 config/          hand-edited YAML: plans.yaml, routes.yaml, tasks/
 data/            SQLite file, transcripts, worktrees, outbox (not in Git)
 docs/            to-do list and one page per part
+desktop/         the desktop app (Rust, Tauri 2): window, tray, and the backend as its child
 service/         start at sign-in: Windows scripts, systemd and launchd templates
+version.json     the one version number of the whole project
 gleaner, gleaner.cmd   the command line launchers
 ```
 
