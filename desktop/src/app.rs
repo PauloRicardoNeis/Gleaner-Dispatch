@@ -141,9 +141,12 @@ pub fn run() {
 
 fn setup(app: &AppHandle, args: Args) {
     let version = app.package_info().version.to_string();
+    // The roaming data folder on Windows (%APPDATA%), not the local one: the installer puts the
+    // program itself in %LOCALAPPDATA%\Gleaner Dispatch, and an uninstall or update must never
+    // touch the owner's config and data. On macOS and Linux the two are the same folder.
     let app_data = app
         .path()
-        .local_data_dir()
+        .data_dir()
         .unwrap_or_else(|_| std::env::temp_dir());
     let home = home::resolve(&HomeEnv::from_process(), &app_data);
     let _ = std::fs::create_dir_all(home.logs_dir());

@@ -175,7 +175,7 @@ mod tests {
 
     #[test]
     fn home_is_a_named_folder_in_app_data_unless_gleaner_home_is_set() {
-        let app_data = Path::new("/users/me/AppData/Local");
+        let app_data = Path::new("/users/me/AppData/Roaming");
         let home = resolve(&HomeEnv::default(), app_data);
         assert_eq!(home.root, app_data.join("Gleaner Dispatch"));
         assert_eq!(home.config_dir, home.root.join("config"));
