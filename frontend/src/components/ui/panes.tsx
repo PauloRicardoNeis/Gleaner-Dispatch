@@ -27,7 +27,10 @@ export function Panes({ side, main, inspector }: { side?: ReactNode; main: React
           {side}
         </aside>
       )}
-      <div className="g-main">{main}</div>
+      {/* Focusable, so the keyboard can scroll it even when it holds no button or link. */}
+      <div className="g-main" tabIndex={0}>
+        {main}
+      </div>
       {inspector != null && (
         <aside className="g-insp" aria-label="Details">
           {inspector}

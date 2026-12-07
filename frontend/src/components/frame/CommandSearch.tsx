@@ -27,18 +27,14 @@ const PAGE_LETTER: Record<string, string> = { "/": "T", "/plans": "P", "/backlog
 
 export function CommandSearch({ opened, onClose }: { opened: boolean; onClose: () => void }) {
   return (
-    <Modal
-      opened={opened}
-      onClose={onClose}
-      withCloseButton={false}
-      padding={0}
-      size={580}
-      yOffset="12vh"
-      classNames={{ content: "cs-modal" }}
-      aria-label="Command search"
-    >
-      {opened && <Palette onClose={onClose} />}
-    </Modal>
+    // The parts of Modal one by one, so the dialog itself gets the name (a plain Modal puts an
+    // aria-label on its outer wrapper, which has no role, and leaves the dialog unnamed).
+    <Modal.Root opened={opened} onClose={onClose} size={580} yOffset="12vh" radius="md" padding={0}>
+      <Modal.Overlay backgroundOpacity={0.6} blur={2} />
+      <Modal.Content className="cs-modal" aria-label="Command search" aria-labelledby={undefined}>
+        <Modal.Body p={0}>{opened && <Palette onClose={onClose} />}</Modal.Body>
+      </Modal.Content>
+    </Modal.Root>
   );
 }
 
@@ -206,7 +202,7 @@ function Palette({ onClose }: { onClose: () => void }) {
         />
         {query.trim() !== "" && !noMatches && <span className="mono muted cs-count">{items.length - 1} results</span>}
       </div>
-      <div className="cs-list" id="cs-list" role="listbox">
+      <div className="cs-list" id="cs-list" role="listbox" aria-label="Results" tabIndex={0}>
         {noMatches && <div className="cs-empty">Nothing matches "{query.trim()}".</div>}
         {items.map((item, index) => {
           const header = !noMatches && item.group !== lastGroup ? item.group : null;

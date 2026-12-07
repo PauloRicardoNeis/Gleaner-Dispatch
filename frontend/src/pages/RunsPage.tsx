@@ -144,7 +144,7 @@ export function RunsPage() {
             <div className="g-day">{day.label}</div>
             {day.runs.map((run) => (
               <Fragment key={run.id}>
-                <button type="button" className="b-prow" aria-selected={run.id === selected?.id} onClick={() => select(run.id === selected?.id ? null : (run.id ?? null))}>
+                <button type="button" className="b-prow" aria-current={run.id === selected?.id || undefined} onClick={() => select(run.id === selected?.id ? null : (run.id ?? null))}>
                   <StatusDot kind={runDot(runResult(run))} />
                   <span className="b-prow-text">
                     <b>{titleOf(run)}</b>
@@ -179,7 +179,7 @@ export function RunsPage() {
       {model.loading && <Notice>Loading the runs…</Notice>}
       {!model.loading && empty}
       {runs.length > 0 && (
-        <div className="g-table r-table" role="listbox" aria-label="Runs">
+        <div className="g-table r-table" role="group" aria-label="Runs">
           <div className="g-tr g-th" aria-hidden>
             <span className="r-c-n">Run</span>
             <span className="r-c-t">Task</span>
@@ -199,8 +199,7 @@ export function RunsPage() {
                     key={run.id}
                     id={`run-row-${run.id}`}
                     type="button"
-                    role="option"
-                    aria-selected={run.id === selected?.id}
+                        aria-current={run.id === selected?.id || undefined}
                     className="g-tr"
                     onClick={() => select(run.id ?? null)}
                     onDoubleClick={() => navigate(`/runs/${run.id}`)}

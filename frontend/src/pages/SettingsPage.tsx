@@ -76,7 +76,7 @@ export function SettingsPage() {
           <span className="muted">How careful the forecast is with each plan before it calls quota spare.</span>
           <code className="s-file mono s-head-right">config/plans.yaml</code>
         </div>
-        <div className="s-scroll">
+        <div className="s-scroll" tabIndex={0}>
           <div className="g-table s-plans">
             <div className="g-tr g-th">
               <span className="s-c-plan">Plan</span>
@@ -118,7 +118,7 @@ export function SettingsPage() {
           <h2>Where the settings live</h2>
           <span className="muted">Edit these files to change a setting. The folder can be moved with GLEANER_CONFIG_DIR.</span>
         </div>
-        <div className="s-scroll">
+        <div className="s-scroll" tabIndex={0}>
           <div className="g-table s-files">
             <div className="g-tr g-th">
               <span className="s-c-file">File</span>
@@ -176,7 +176,7 @@ function Collectors({ sources, nowMs }: { sources: SourceStatus[]; nowMs: number
     }
   }
   return (
-    <div className="s-scroll">
+    <div className="s-scroll" tabIndex={0}>
       <div className="g-table s-collectors">
         <div className="g-tr g-th">
           <span className="s-c-src">Source</span>

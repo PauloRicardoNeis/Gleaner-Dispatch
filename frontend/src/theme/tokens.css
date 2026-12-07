@@ -24,7 +24,8 @@
   /* Text */
   --g-text: #eceFea;
   --g-muted: #a2a9a2;
-  --g-dim: #555c56;
+  --g-dim: #555c56; /* outlines and marks only: too faint for text */
+  --g-dim-text: #868d87; /* dim text: the faintest that still reads (4.5:1 on every surface) */
 
   /* The one accent (sage) and rust, which only means "needs you" */
   --g-acc: #a8c09a;
