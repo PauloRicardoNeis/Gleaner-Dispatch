@@ -40,6 +40,10 @@ gleaner:
       keychain-service: Claude Code-credentials
       user-agent: gleaner-dispatch
       timeout: PT20S
+      # Second source: the rate limits Claude Code's status line command posts to
+      # /api/collectors/claude/statusline (see docs/collectors.md). Older than statusline-max-age: not used.
+      statusline-enabled: true
+      statusline-max-age: PT30M
     codex:
       enabled: true
       # "codex" searches your PATH; a full path also works.
