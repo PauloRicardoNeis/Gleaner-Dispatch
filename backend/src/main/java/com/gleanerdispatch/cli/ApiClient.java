@@ -95,7 +95,9 @@ final class ApiClient {
         }
         HttpRequest.Builder request = HttpRequest.newBuilder(uri)
                 .timeout(Duration.ofSeconds(60))
-                .header("Accept", "application/json");
+                .header("Accept", "application/json")
+                // The event log records who paused or resumed (see api.Client).
+                .header("X-Gleaner-Client", "cli");
         if (body == null) {
             request.method(method, HttpRequest.BodyPublishers.noBody());
         } else {

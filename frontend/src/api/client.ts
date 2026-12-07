@@ -6,7 +6,8 @@
 import createClient from "openapi-fetch";
 import type { components, paths } from "./schema";
 
-export const api = createClient<paths>();
+// Every request says it comes from the dashboard, so the event log can tell who paused or resumed.
+export const api = createClient<paths>({ headers: { "X-Gleaner-Client": "dashboard" } });
 
 // Short names for the Java records that the pages use.
 export type Status = components["schemas"]["Status"];

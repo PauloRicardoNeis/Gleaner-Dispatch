@@ -10,6 +10,12 @@ on:
     paths: [desktop/**, backend/**, frontend/**, config/**, version.json, .github/workflows/installers.yml]
   workflow_dispatch:
 
+env:
+  # The AppImage tool copies the libraries every program in the app needs. The bundled Java's
+  # libraries find libjvm.so in their own folder at run time, which that tool cannot see; told
+  # to leave it alone, it leaves the runtime as jlink made it.
+  LINUXDEPLOY_EXCLUDED_LIBRARIES: libjvm.so
+
 jobs:
   build:
     strategy:
@@ -96,7 +102,7 @@ jobs:
         run: |
           image=$(ls target/release/bundle/appimage/*.AppImage)
           chmod +x "$image"
-          GLEANER_E2E_APP="$PWD/$image" GLEANER_E2E_RESOURCES="/usr/lib/Gleaner Dispatch" \
+          APPIMAGE_EXTRACT_AND_RUN=1 GLEANER_E2E_APP="$PWD/$image" GLEANER_E2E_RESOURCES="/usr/lib/Gleaner Dispatch" \
             dbus-run-session -- xvfb-run -a cargo test --features end-to-end --test app_end_to_end starts_its_own
       - name: Install and test the .dmg
         if: runner.os == 'macOS'

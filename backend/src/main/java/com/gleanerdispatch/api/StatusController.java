@@ -82,9 +82,4 @@ public class StatusController {
         Instant lastTick = events.latestOfType("tick").map(EventRepository.Event::at).orElse(null);
         return new Status(APP, version, ProcessHandle.current().pid(), configDir, dataDir, lastTick, planStatuses);
     }
-
-    @GetMapping("/api/events")
-    public List<EventRepository.Event> events() {
-        return events.recent(100);
-    }
 }

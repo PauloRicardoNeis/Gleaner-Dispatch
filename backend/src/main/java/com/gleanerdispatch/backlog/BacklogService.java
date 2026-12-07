@@ -265,6 +265,10 @@ public class BacklogService {
             Task current = existing.get(definition.id());
             if (current == null) {
                 tasks.insert(definition, definition.initialStatus(), now);
+                if (definition.initialStatus() == TaskStatus.NEEDS_REVIEW) {
+                    events.append(now, "task_needs_review", "task '%s' (%s) waits for your review"
+                            .formatted(definition.title(), definition.id()), EventRepository.Subject.task(definition.id()));
+                }
                 added++;
                 continue;
             }

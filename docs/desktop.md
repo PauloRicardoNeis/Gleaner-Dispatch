@@ -118,6 +118,29 @@ settings):
 If both start at the same moment (both at sign-in), the one that loses the port ends, and the app
 then attaches to the other. Its home folder is then the other copy's, not the app's own.
 
+## Installers
+
+CI builds the installers on every pull request that touches `desktop/`, `backend/`, `frontend/`
+or `config/` (the **Installers** workflow), installs each one on its runner, and runs the
+end-to-end tests against the installed app. They are kept for 14 days as artifacts of the run:
+
+| Artifact | Holds | Notes |
+| --- | --- | --- |
+| `gleaner-dispatch-Windows` | `Gleaner Dispatch_<version>_x64-setup.exe` | Installs for you only, without administrator rights, into `%LOCALAPPDATA%\Gleaner Dispatch`. If the WebView2 runtime is missing (rare on Windows 10 and 11) it downloads and installs it. Not signed: Windows SmartScreen says "Windows protected your PC"; click **More info**, then **Run anyway**. |
+| `gleaner-dispatch-Linux` | `Gleaner Dispatch_<version>_amd64.AppImage` and `.deb` | The AppImage runs anywhere after `chmod +x` (it needs FUSE 2: `sudo apt install libfuse2`). The .deb installs with `sudo apt install ./Gleaner*.deb`. Built on Ubuntu 22.04 so it runs on that and newer. |
+| `gleaner-dispatch-macOS` | `Gleaner Dispatch_<version>_aarch64.dmg` | Apple silicon only. Not signed or notarised, so the first start is refused: see below. |
+
+**macOS, the first start.** Open the .dmg and drag Gleaner Dispatch to Applications. Opening it
+then says it "cannot be opened because Apple cannot check it for malicious software" (or that it
+"is damaged"). Either right-click the app in Applications, choose **Open**, and confirm **Open**;
+or on macOS 15 and later, open **System Settings → Privacy & Security**, scroll down to the line
+about Gleaner Dispatch, and click **Open Anyway**. If it still says "damaged", run
+`xattr -dr com.apple.quarantine "/Applications/Gleaner Dispatch.app"` once in Terminal.
+
+**Releases.** Pushing a tag `v<version>` (the version in `version.json`) runs the **Release**
+workflow, which builds the same installers and attaches them to a *draft* GitHub Release for that
+tag. You check the draft and publish it by hand. A tag that does not match `version.json` fails.
+
 ## Building it yourself
 
 What must be installed first:
@@ -138,6 +161,11 @@ cd ../desktop
 npm ci                                      # only the Tauri command-line tool
 cargo run                                   # the app, from source
 ```
+
+To build the installers as CI does: `npx tauri build --config tauri.bundle.json` in `desktop/`
+(add `--bundles nsis`, `appimage,deb` or `app,dmg`). For the AppImage, set
+`LINUXDEPLOY_EXCLUDED_LIBRARIES=libjvm.so` first: the AppImage tool otherwise stops at the bundled
+Java's own libraries.
 
 `desktopResources` builds the dashboard, the backend jar and the trimmed Java runtime, and copies
 them with the default config into `desktop/resources/` (not in Git). `cargo run` finds them there.
@@ -194,6 +222,51 @@ says 0.0.0 on purpose; it is not the app's version.
 Uninstall the app the usual way for your system. Its home folder (config, database, logs) is left
 behind on purpose, so a reinstall picks up where you were. Delete it by hand to remove everything
 (the paths are in "Where things are").
+
+## First things to try on Windows
+
+1. **Download.** On GitHub, open the pull request "Desktop app: a window and tray around the
+   backend", go to **Checks**, click **Installers** in the list on the left, and then
+   **Summary**. At the bottom, under **Artifacts**, download `gleaner-dispatch-Windows`. It is a
+   zip with one file, `Gleaner Dispatch_0.1.0_x64-setup.exe`. Unzip it.
+2. **Install.** Double-click the setup file. SmartScreen probably says "Windows protected your
+   PC": click **More info**, then **Run anyway**. The installer asks no administrator question
+   (if it does, something is wrong: say so). Click through it; it ends with a box to start the
+   app. Leave it ticked and finish.
+3. **First start.** A window titled "Gleaner Dispatch" opens with the start-up page ("Starting
+   Gleaner Dispatch…", a pulsing dot and the backend's log growing below). Within about 10 to 30
+   seconds it turns into the dashboard's Today page. A tray icon (a green square on a dark tile)
+   appears; it may be hidden behind the **^** arrow on the taskbar.
+   - **If the page says "Gleaner Dispatch is not running"** with "The backend stopped while
+     starting": read the log on that page. A line with `Port 8080 was already in use` means
+     something else took the port at the last moment: click **Try again**. A line naming a
+     missing class or module (`NoClassDefFoundError`, `java.lang.module`) means the trimmed Java
+     runtime lacks a module: send me that line.
+   - **If the window stays blank or white**, WebView2 is missing or broken: install the
+     "Evergreen Bootstrapper" from Microsoft's WebView2 page and start the app again.
+4. **Your files.** In the tray menu, click **Open config folder**. Explorer opens
+   `C:\Users\<you>\AppData\Roaming\Gleaner Dispatch\config` with `plans.yaml` and
+   `routes.yaml` in it. This is the app's own home, separate from your clone of the repository.
+   To use your clone's config instead, set `GLEANER_HOME` to the clone's folder (see "Where
+   things are") and restart the app.
+5. **With your service running.** If you installed `service\windows\gleaner-service.cmd` and it
+   is running, the app does not start a second backend: the tray's first line says "Attached to
+   the copy on port 8080 (started elsewhere)", and the window shows that copy. Quit leaves it
+   running.
+6. **Tray.** Right-click the tray icon. The first line says "Running on port 8080". Click **Pause
+   all**: within a second the dashboard's top bar shows paused, and the tray item now says
+   **Resume dispatch**. Click it again to resume. **Open log folder** shows `backend.log` and
+   `desktop.log`.
+7. **Close the window** with its X. The window goes away, the tray icon stays, and a Windows
+   notification says "Gleaner Dispatch is still running" (only this first time). Click the tray
+   icon to bring the window back.
+8. **Start it again** from the Start menu while it runs: no second copy starts, the existing
+   window comes forward.
+9. **Quit** from the tray. The tray icon goes away. In Task Manager (Details tab), no
+   `java.exe` from `...\Gleaner Dispatch\runtime` and no `gleaner-dispatch.exe` is left. If a
+   `java.exe` stays, note its command line and send it to me.
+10. **Uninstall** from Settings → Apps → Gleaner Dispatch. `%APPDATA%\Gleaner Dispatch` (your
+    config and data) stays; delete it by hand if you want everything gone.
 
 ## What is not done, and what was checked how
 
