@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,6 +29,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 import com.gleanerdispatch.backlog.BacklogService;
+import com.gleanerdispatch.backlog.NewTask;
+import com.gleanerdispatch.backlog.Task;
+import com.gleanerdispatch.backlog.TaskStatus;
 
 /**
  * The task endpoints. The tests share one copy of the test config folder and one database,
@@ -314,6 +318,125 @@ class TaskApiTest {
     }
 
     @Test
+    void anEditStartsFromWhatTheFileSaysNow() throws Exception {
+        Path file = CONFIG_DIR.resolve("tasks/edited-by-hand.yaml");
+        Files.writeString(file, """
+                title: Old title
+                kind: chat
+                rank: 7
+                prompt: Old prompt.
+                needs_review: false
+                """);
+        backlog.sync();
+
+        // The owner changes the file by hand, and no sync has run since.
+        Files.writeString(file, """
+                # Changed by hand.
+                title: Title from the hand edit
+                kind: chat
+                rank: 7   # early
+                prompt: Prompt from the hand edit.
+                needs_review: false
+                """);
+        patchTask("edited-by-hand", """
+                {"rank": 3}
+                """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rank").value(3))
+                .andExpect(jsonPath("$.title").value("Title from the hand edit"));
+        // A rank-only change still touches only the rank line, comments included.
+        assertThat(Files.readString(file)).isEqualTo("""
+                # Changed by hand.
+                title: Title from the hand edit
+                kind: chat
+                rank: 3   # early
+                prompt: Prompt from the hand edit.
+                needs_review: false
+                """);
+
+        Files.writeString(file, Files.readString(file).replace("Prompt from the hand edit.", "Second hand edit."));
+        patchTask("edited-by-hand", """
+                {"enabled": false}
+                """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enabled").value(false))
+                .andExpect(jsonPath("$.prompt").value("Second hand edit."))
+                .andExpect(jsonPath("$.title").value("Title from the hand edit"));
+        assertThat(Files.readString(file)).contains("prompt: Second hand edit.").contains("enabled: false");
+    }
+
+    @Test
+    void aFileWithAMistakeIsNotOverwritten() throws Exception {
+        postTask("""
+                {"id": "broken-file", "title": "Broken", "kind": "chat", "prompt": "Hi.", "needsReview": false}
+                """).andExpect(status().isCreated());
+        Path file = CONFIG_DIR.resolve("tasks/broken-file.yaml");
+        String broken = Files.readString(file).replace("kind: chat", "kind: poem");
+        Files.writeString(file, broken);
+
+        patchTask("broken-file", """
+                {"title": "Fixed through the API"}
+                """)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(containsString("Fix the file first")));
+        patchTask("broken-file", """
+                {"rank": 1}
+                """).andExpect(status().isConflict());
+        assertThat(Files.readString(file)).isEqualTo(broken);
+        // No temporary file is left behind either.
+        try (var files = Files.list(CONFIG_DIR.resolve("tasks"))) {
+            assertThat(files.map(f -> f.getFileName().toString())).noneMatch(name -> name.endsWith(".tmp"));
+        }
+    }
+
+    @Test
+    void aPartialSpawnKeepsTheOtherSpawnSettings() throws Exception {
+        postTask("""
+                {"id": "spawning-template", "title": "Find work", "kind": "chat", "tier": "evergreen", "every": "7d",
+                 "prompt": "Look for work.", "needsReview": false,
+                 "spawn": {"tier": "scheduled", "routeId": "chat-default", "needsReview": true}}
+                """).andExpect(status().isCreated());
+
+        patchTask("spawning-template", """
+                {"spawn": {"needsReview": false}}
+                """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.spawn.tier").value("SCHEDULED"))
+                .andExpect(jsonPath("$.spawn.routeId").value("chat-default"))
+                .andExpect(jsonPath("$.spawn.needsReview").value(false));
+    }
+
+    /**
+     * A run cannot start between the "not running" check of an edit and its write: the start
+     * waits until the edit is in, and then sees the new definition.
+     */
+    @Test
+    void aRunThatStartsDuringAnEditWaitsForIt() throws Exception {
+        postTask("""
+                {"id": "edit-then-run", "title": "Before", "kind": "chat", "prompt": "Hi.", "needsReview": false}
+                """).andExpect(status().isCreated());
+
+        AtomicReference<Task> started = new AtomicReference<>();
+        Thread runStart = new Thread(() -> started.set(backlog.markRunning("edit-then-run")));
+        backlog.update("edit-then-run", current -> {
+            runStart.start();
+            try {
+                runStart.join(300);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            assertThat(runStart.isAlive()).as("the run start waits for the edit").isTrue();
+            return new NewTask(null, "After", current.tier(), current.rank(), current.kind(), current.prompt(), null,
+                    null, null, null, null, null, null, null, false, null, null, null);
+        });
+        runStart.join(10_000);
+
+        assertThat(started.get().status()).isEqualTo(TaskStatus.RUNNING);
+        assertThat(started.get().title()).isEqualTo("After");
+        backlog.markInterrupted("edit-then-run");
+    }
+
+    @Test
     void rejectsEditsThatAreNotAllowed() throws Exception {
         postTask("""
                 {"id": "locked", "title": "Locked", "kind": "chat", "prompt": "Hi.", "needsReview": false}
@@ -335,6 +458,11 @@ class TaskApiTest {
                 """)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value(containsString("titel")));
+        patchTask("locked", """
+                {"source": "yaml"}
+                """)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(containsString("source")));
         patchTask("locked", """
                 {"kind": "poem"}
                 """)

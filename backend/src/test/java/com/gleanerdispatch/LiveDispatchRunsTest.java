@@ -16,12 +16,14 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -52,9 +54,14 @@ import com.gleanerdispatch.dispatch.Run;
 import com.gleanerdispatch.dispatch.RunService;
 import com.gleanerdispatch.dispatch.RunTrigger;
 import com.gleanerdispatch.dispatch.TaskEstimate;
+import com.gleanerdispatch.runner.RunJob;
+import com.gleanerdispatch.runner.RunListener;
 import com.gleanerdispatch.runner.RunStatus;
+import com.gleanerdispatch.runner.Runner;
 import com.gleanerdispatch.runner.RunnerFixtures;
+import com.gleanerdispatch.runner.RunnerProperties;
 import com.gleanerdispatch.runner.collectors.UsageCollector;
+import com.gleanerdispatch.runner.executors.AgentExecutor;
 import com.gleanerdispatch.scheduler.MainLoop;
 import com.gleanerdispatch.store.EventRepository;
 import com.gleanerdispatch.store.RunRepository;
@@ -128,8 +135,34 @@ class LiveDispatchRunsTest {
         }
     }
 
+    /** The real runner, except that it turns the next job away when told to, as a runner that is shutting down does. */
+    static class RejectingRunner extends Runner {
+
+        volatile boolean rejectNext;
+
+        RejectingRunner(List<AgentExecutor> executors, RunnerProperties properties, String dataDir) {
+            super(executors, properties, dataDir);
+        }
+
+        @Override
+        public void submit(RunJob job, RunListener listener) {
+            if (rejectNext) {
+                rejectNext = false;
+                throw new RejectedExecutionException("the runner is shutting down");
+            }
+            super.submit(job, listener);
+        }
+    }
+
     @TestConfiguration
     static class Beans {
+
+        @Bean
+        @Primary
+        RejectingRunner rejectingRunner(List<AgentExecutor> executors, RunnerProperties properties,
+                @Value("${gleaner.data-dir}") String dataDir) {
+            return new RejectingRunner(executors, properties, dataDir);
+        }
 
         @Bean
         @Primary
@@ -175,6 +208,9 @@ class LiveDispatchRunsTest {
 
     @Autowired
     TestClock clock;
+
+    @Autowired
+    RejectingRunner runner;
 
     @Autowired
     MockMvc mvc;
@@ -252,6 +288,26 @@ class LiveDispatchRunsTest {
         assertThat(second.status()).as(second.message()).isEqualTo(RunStatus.SUCCEEDED);
         assertThat(second.actualCostPercent()).isEqualTo(3.0);
         assertThat(runs.recent(10)).hasSize(2);
+    }
+
+    @Test
+    void aJobTheRunnerTurnsAwayStillLeavesADecisionThatNamesItsRun() {
+        DispatchTestData.recordHistory(usage);
+        codeTask("turned-away", "Add a file.", 10, 6.0);
+        collector.on = true;
+        runner.rejectNext = true;
+
+        mainLoop.tick();
+
+        Run failed = runs.recent(1).get(0);
+        assertThat(failed.taskId()).isEqualTo("turned-away");
+        assertThat(failed.status()).isEqualTo(RunStatus.FAILED);
+        assertThat(failed.message()).contains("The runner did not accept the job");
+        assertThat(dispatch.latestDecisions()).singleElement().satisfies(decision -> {
+            assertThat(decision.decision()).isEqualTo(DispatchOutcome.LAUNCHED);
+            assertThat(decision.runId()).isEqualTo(failed.id());
+        });
+        assertThat(backlog.get("turned-away").status()).isEqualTo(TaskStatus.FAILED);
     }
 
     @Test

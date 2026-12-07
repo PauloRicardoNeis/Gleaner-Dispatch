@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.gleanerdispatch.backlog.BacklogService;
 import com.gleanerdispatch.backlog.EnumText;
 import com.gleanerdispatch.backlog.Task;
+import com.gleanerdispatch.backlog.TaskDefinition;
 import com.gleanerdispatch.backlog.TaskStatus;
 import com.gleanerdispatch.backlog.Tier;
 
@@ -175,11 +176,12 @@ public class TaskController {
     }
 
     /**
-     * Edits a task. The body holds only the fields to change (see {@link TaskChanges}); they are
-     * merged into the task as it is, and the result is checked like a new task and written to
-     * the task's file. A change of the rank alone rewrites just the rank line of the file.
-     * 400 for a bad field or an attempt to change the id or parent, 409 while the task runs or
-     * when its file is gone.
+     * Edits a task. The body holds only the fields to change (see {@link TaskChanges}). The
+     * backlog hands over what the task's file says at that moment; the changes are merged into
+     * that, and the result is checked like a new task and written to the task's file. A change
+     * of the rank alone rewrites just the rank line of the file. 400 for a bad or unknown field
+     * or an attempt to change the id or parent, 409 while the task runs or when its file is gone
+     * or does not read.
      */
     @PatchMapping(path = "/{id}", consumes = { MediaType.APPLICATION_JSON_VALUE, MERGE_PATCH_JSON })
     @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true, content = @Content(
@@ -188,8 +190,12 @@ public class TaskController {
         if (!changes.isObject()) {
             throw new IllegalArgumentException("The request body must be a JSON object with the fields to change");
         }
-        Task current = backlog.get(id);
-        JsonNode merged = JsonMergePatch.apply(json.valueToTree(TaskRequests.fromTask(current)), changes);
+        return backlog.update(id, current -> TaskRequests.toNewTask(merge(current, changes)));
+    }
+
+    /** The task in its file with the changes on top, read and checked like the body of {@code POST}. */
+    private TaskRequest merge(TaskDefinition current, JsonNode changes) {
+        JsonNode merged = JsonMergePatch.apply(json.valueToTree(TaskRequests.fromDefinition(current)), changes);
         TaskRequest edited;
         try {
             edited = json.readerFor(TaskRequest.class)
@@ -203,6 +209,6 @@ public class TaskController {
         if (!problems.isEmpty()) {
             throw new ConstraintViolationException(problems);
         }
-        return backlog.update(id, TaskRequests.toNewTask(edited));
+        return edited;
     }
 }

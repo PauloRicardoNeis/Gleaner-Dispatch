@@ -171,24 +171,26 @@ public class RunService {
         return start(task, executor, RunTrigger.RUN_NOW);
     }
 
-    private synchronized Run start(Task task, Executor executor, RunTrigger trigger) {
+    private synchronized Run start(Task queued, Executor executor, RunTrigger trigger) {
         List<Run> busy = runs.findActiveByPlan(executor.planId());
         if (!busy.isEmpty()) {
             throw new RunConflictException("Plan '%s' already has an active run (run %d, task '%s'). One run per plan at a time."
                     .formatted(executor.planId(), busy.get(0).id(), busy.get(0).taskId()));
         }
-        TaskEstimate estimate = estimates.estimateFor(task);
         String costWindow = UsageWindow.longest(windowsOf(executor.planId())).map(UsageWindow::id).orElse(null);
-        // A template that files follow-up tasks is told the exact YAML to write them in.
-        String prompt = task.spawn() != null
-                ? task.prompt() + SpawnedTasks.promptInstruction(task, settings.maxSpawnedTasks())
-                : task.prompt();
         // Read the meter first, then note the time: the reading is the last thing before the run.
         List<WindowUsage> usageBefore = freshUsageOf(executor.planId());
         Instant now = clock.instant();
         // One transaction: either the task is running and has its run row, or nothing changed.
         RunJob job = transaction.execute(status -> {
-            backlog.markRunning(task.id());
+            // The run is built from the task as it is once it is marked running: an edit that
+            // was saved after the caller read the task is in, and none can land from now on.
+            Task task = backlog.markRunning(queued.id());
+            // A template that files follow-up tasks is told the exact YAML to write them in.
+            String prompt = task.spawn() != null
+                    ? task.prompt() + SpawnedTasks.promptInstruction(task, settings.maxSpawnedTasks())
+                    : task.prompt();
+            TaskEstimate estimate = estimates.estimateFor(task);
             long id = runs.insert(task.id(), executor.id(), executor.planId(), now, usageBefore, prompt,
                     estimate.percent(), costWindow, trigger);
             RunPaths paths = runner.pathsFor(id, task.id());
@@ -203,7 +205,7 @@ public class RunService {
                     task.delivery(), branch, Duration.ofMinutes(task.estimate().maxMinutes()),
                     executor.id(), executor.type(), executor.model(), paths);
         });
-        log.info("Run {} started: task '{}' on {} ({})", job.runId(), task.id(), executor.id(), eventWord(trigger));
+        log.info("Run {} started: task '{}' on {} ({})", job.runId(), job.taskId(), executor.id(), eventWord(trigger));
         try {
             runner.submit(job, listener);
         } catch (RuntimeException e) {

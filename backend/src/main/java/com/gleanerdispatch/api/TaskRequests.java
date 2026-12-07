@@ -9,6 +9,7 @@ import com.gleanerdispatch.backlog.EnumText;
 import com.gleanerdispatch.backlog.Intervals;
 import com.gleanerdispatch.backlog.NewTask;
 import com.gleanerdispatch.backlog.Task;
+import com.gleanerdispatch.backlog.TaskDefinition;
 import com.gleanerdispatch.backlog.TaskKind;
 import com.gleanerdispatch.backlog.TaskSource;
 import com.gleanerdispatch.backlog.Tier;
@@ -56,10 +57,10 @@ final class TaskRequests {
     }
 
     /**
-     * What a task is now, as the request that would file it again. Every field is spelled out
+     * What a task file says, as the request that would file it again. Every field is spelled out
      * (the defaults the file left out included), so a merge patch on top of it is a complete task.
      */
-    static TaskRequest fromTask(Task task) {
+    static TaskRequest fromDefinition(TaskDefinition task) {
         Task.Workspace workspace = task.workspace();
         Task.Estimate estimate = task.estimate();
         Task.Spawn spawn = task.spawn();

@@ -299,6 +299,16 @@ the database follows at once, just as when you edit the file by hand. The next s
 same file and keeps the edit. This works for tasks filed through the API and for hand-written
 files alike, and `source` stays what it was.
 
+- The changes are applied to what the file says at that moment, not to the copy in the
+  database. So if you changed the file by hand a second ago and the sync has not run yet, your
+  hand edit is kept, and two edits sent at once cannot undo each other.
+- A file that has a mistake right now is never overwritten: the edit is refused with 409 and
+  the file stays as it is. Fix the file first, then edit again.
+- The file is written in one step (to a temporary `.tmp` file next to it, then renamed over the
+  old one), so a sync or a crash never sees half a file.
+- While an edit is checked and written, the task cannot start a run. A run that starts right
+  after the edit gets the new definition.
+
 - A change of `rank` alone rewrites only the `rank:` line; comments and the rest of the file stay.
 - Any other change writes the whole file again, in the layout the API uses for new files: every
   field is spelled out (defaults included) and **comments in the file are lost**. If a file's
@@ -311,9 +321,10 @@ What cannot be edited:
 | --- | --- | --- |
 | `id` (or anything other than the task's own id in the body) | 400 | The id names the file, the runs and the follow-up tasks that point at it. File a new task instead. |
 | `parentTaskId` | 400 | It records which template filed the task. |
-| `source` | ignored | It says who wrote the file first. |
+| `source` | 400 | It says who wrote the file first, and is not part of the body. Like any unknown field, it is refused. |
 | A task that is `running` | 409 | The run already has the definition. Wait for it to end, or cancel the run. |
 | A `removed` task, or one whose file is gone | 409 | There is no file to write to. |
+| A task whose file has a mistake now | 409 | The file would be overwritten with what the database last knew. Fix the file first. |
 
 Status is not part of the definition: an edit keeps the task's status and last run. Changing
 `needsReview` only decides how the task starts if its file is ever added again; a task waiting

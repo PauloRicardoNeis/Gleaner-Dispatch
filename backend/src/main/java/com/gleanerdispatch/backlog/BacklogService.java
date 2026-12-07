@@ -2,11 +2,9 @@ package com.gleanerdispatch.backlog;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -21,6 +19,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -415,8 +414,7 @@ public class BacklogService {
         }
 
         try {
-            Files.createDirectories(tasksDir);
-            Files.writeString(file, yaml, StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW);
+            TaskFiles.createNew(file, yaml);
         } catch (FileAlreadyExistsException e) {
             throw new TaskConflictException("A task with id '" + id + "' already exists.");
         } catch (IOException e) {
@@ -443,9 +441,15 @@ public class BacklogService {
     }
 
     /**
-     * Changes what a task is: the new definition is written to the task's file, then synced, so
-     * the edit survives every later sync exactly like an edit made by hand. The task keeps its
-     * id, file, parent, source, status and last run.
+     * Changes what a task is: the change is applied to what the task's file says now, the
+     * result is written back to that file, then synced, so the edit survives every later sync
+     * exactly like an edit made by hand. The task keeps its id, file, parent, source, status and
+     * last run.
+     *
+     * <p>The change is applied here, under the same lock as {@link #sync()}, to the file as it
+     * is at this moment. So an edit made by hand since the last sync is kept, and two edits at
+     * once cannot undo each other. A file that does not read cleanly now is not overwritten:
+     * the owner has to fix it first.
      *
      * <p>A change of the rank alone rewrites only the {@code rank:} line, so comments and the
      * rest of a hand-written file stay untouched. Any other change writes the whole file again
@@ -453,58 +457,63 @@ public class BacklogService {
      * An edit that changes nothing writes nothing.
      *
      * <p>Not allowed: changing the id or the parent (400), editing a task while it runs, or a
-     * task whose file is gone (409). The new definition is checked like a new task: the same
-     * reader, the same rules, the route must exist.
+     * task whose file is gone or broken (409). The new definition is checked like a new task:
+     * the same reader, the same rules, the route must exist. While the edit is checked and
+     * written, the task is held so a run cannot start on it until the new definition is in.
      *
-     * @param edited the full new definition; null fields get the defaults of a task file, except
-     *               needsReview, where null means true as for {@link #create}. Its id and
-     *               parentTaskId must be null or the task's own; its source is ignored.
+     * @param edit gets the definition in the file now and returns the full new definition. In
+     *             it, null fields get the defaults of a task file, except needsReview, where
+     *             null means true as for {@link #create}. Its id and parentTaskId must be null
+     *             or the task's own; its source is ignored. It may throw to refuse the change.
      * @throws InvalidConfigException when a field is wrong or the route does not exist
-     * @throws TaskConflictException  when the task is running or has no file any more
+     * @throws TaskConflictException  when the task is running, or its file is gone or does not read
      * @throws TaskNotFoundException  when there is no such task
      */
-    public synchronized Task update(String id, NewTask edited) {
+    public synchronized Task update(String id, Function<TaskDefinition, NewTask> edit) {
         sync();
         Task task = get(id);
         Path file = fileOf(task);
-        if (task.status() == TaskStatus.RUNNING) {
-            throw new TaskConflictException(("Cannot edit task '%s' while it runs. Wait for the run to end, "
-                    + "or cancel the run first.").formatted(id));
-        }
-        if (edited.id() != null && !edited.id().equals(id)) {
-            throw new InvalidConfigException("id cannot be changed (task '%s', got '%s')".formatted(id, edited.id()));
-        }
-        if (!Objects.equals(edited.parentTaskId(), task.parentTaskId())) {
-            throw new InvalidConfigException("parentTaskId cannot be changed: it says which template filed the task");
-        }
-
-        NewTask kept = new NewTask(id, edited.title(), edited.tier(), edited.rank(), edited.kind(), edited.prompt(),
-                edited.workspace(), edited.delivery(), edited.costPercent(), edited.maxMinutes(), edited.routeId(),
-                edited.deadline(), edited.every(), edited.spawn(), edited.needsReview(), edited.enabled(),
-                task.parentTaskId(), task.source());
-        String yaml = TaskFileWriter.toYaml(id, kept);
-        TaskDefinition definition = taskReader.parse(task.file(), yaml);
-        Set<String> knownTaskIds = tasks.findAll().stream().map(Task::id).collect(Collectors.toSet());
-        String problem = referenceProblem(definition, activeRouteIds(), knownTaskIds);
-        if (problem != null) {
-            throw new InvalidConfigException(problem);
-        }
-
-        TaskDefinition current = task.definition();
-        if (definition.equals(current)) {
-            return task;
-        }
-        try {
-            if (definition.equals(withRank(current, definition.rank()))) {
-                rewriteRank(task, file, definition.rank());
-            } else {
-                Files.writeString(file, yaml, StandardCharsets.UTF_8);
+        return transaction.execute(status -> {
+            if (!tasks.holdUnlessRunning(id)) {
+                throw new TaskConflictException(("Cannot edit task '%s' while it runs. Wait for the run to end, "
+                        + "or cancel the run first.").formatted(id));
             }
-        } catch (IOException e) {
-            throw new UncheckedIOException("Could not rewrite " + file, e);
-        }
-        sync();
-        return get(id);
+            String text = readTaskFile(file);
+            TaskDefinition current = parseForEdit(task, text);
+            NewTask edited = edit.apply(current);
+            if (edited.id() != null && !edited.id().equals(id)) {
+                throw new InvalidConfigException("id cannot be changed (task '%s', got '%s')".formatted(id, edited.id()));
+            }
+            if (!Objects.equals(edited.parentTaskId(), current.parentTaskId())) {
+                throw new InvalidConfigException("parentTaskId cannot be changed: it says which template filed the task");
+            }
+
+            NewTask kept = new NewTask(id, edited.title(), edited.tier(), edited.rank(), edited.kind(), edited.prompt(),
+                    edited.workspace(), edited.delivery(), edited.costPercent(), edited.maxMinutes(), edited.routeId(),
+                    edited.deadline(), edited.every(), edited.spawn(), edited.needsReview(), edited.enabled(),
+                    current.parentTaskId(), current.source());
+            String yaml = TaskFileWriter.toYaml(id, kept);
+            TaskDefinition definition = taskReader.parse(task.file(), yaml);
+            Set<String> knownTaskIds = tasks.findAll().stream().map(Task::id).collect(Collectors.toSet());
+            String problem = referenceProblem(definition, activeRouteIds(), knownTaskIds);
+            if (problem != null) {
+                throw new InvalidConfigException(problem);
+            }
+
+            if (!definition.equals(current)) {
+                String changed = definition.equals(withRank(current, definition.rank()))
+                        ? withRankLine(task, text, definition.rank())
+                        : yaml;
+                try {
+                    TaskFiles.replace(file, changed);
+                } catch (IOException e) {
+                    throw new UncheckedIOException("Could not rewrite " + file, e);
+                }
+            }
+            // Also when nothing was written: the file may have changed by hand since the last sync.
+            sync();
+            return get(id);
+        });
     }
 
     /** The task's file in config/tasks. @throws TaskConflictException when the task has none any more */
@@ -516,6 +525,35 @@ public class BacklogService {
         return file;
     }
 
+    private static String readTaskFile(Path file) {
+        try {
+            return Files.readString(file);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Could not read " + file, e);
+        }
+    }
+
+    /**
+     * What the task's file says now. An edit starts from this, never from the copy in the
+     * database, which can be older.
+     *
+     * @throws TaskConflictException when the file does not read cleanly, or names another task now
+     */
+    private TaskDefinition parseForEdit(Task task, String text) {
+        TaskDefinition current;
+        try {
+            current = taskReader.parse(task.file(), text);
+        } catch (InvalidConfigException e) {
+            throw new TaskConflictException(("tasks/%s has a mistake (%s). Fix the file first, then edit the task "
+                    + "again; it is not overwritten while it is broken.").formatted(task.file(), e.getMessage()));
+        }
+        if (!current.id().equals(task.id())) {
+            throw new TaskConflictException("tasks/%s now says id '%s', not '%s'. Fix the file first, then edit again."
+                    .formatted(task.file(), current.id(), task.id()));
+        }
+        return current;
+    }
+
     private static TaskDefinition withRank(TaskDefinition d, int rank) {
         return new TaskDefinition(d.id(), d.title(), d.tier(), rank, d.kind(), d.prompt(), d.workspace(), d.delivery(),
                 d.estimate(), d.routeId(), d.parentTaskId(), d.needsReview(), d.enabled(), d.deadline(), d.every(),
@@ -523,13 +561,13 @@ public class BacklogService {
     }
 
     /**
-     * Changes the rank by rewriting the {@code rank:} line of the task's file; comments and
-     * everything else in the file stay untouched.
+     * The file text with only its {@code rank:} line changed; comments and everything else stay
+     * as they are.
      *
      * @throws TaskConflictException when the line cannot be changed safely
      */
-    private void rewriteRank(Task task, Path file, int rank) throws IOException {
-        String changed = TaskFileWriter.withRank(Files.readString(file), rank);
+    private String withRankLine(Task task, String text, int rank) {
+        String changed = TaskFileWriter.withRank(text, rank);
         try {
             TaskDefinition check = taskReader.parse(task.file(), changed);
             if (!check.id().equals(task.id()) || check.rank() != rank) {
@@ -539,7 +577,7 @@ public class BacklogService {
             throw new TaskConflictException("Could not change the rank in tasks/%s (%s). Fix the file by hand."
                     .formatted(task.file(), e.getMessage()));
         }
-        Files.writeString(file, changed, StandardCharsets.UTF_8);
+        return changed;
     }
 
     /**
