@@ -270,6 +270,7 @@ impl Worker {
             data_dir: self.config.home.data_dir.clone(),
             port,
             log: log_path,
+            orphan_grace: self.config.stop_grace,
             extra_env: Vec::new(),
         };
         log::info!(

@@ -5,6 +5,7 @@ use std::mem::{size_of, zeroed};
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::process::{Child, Command};
+use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
@@ -39,7 +40,19 @@ impl Drop for Group {
     }
 }
 
-pub fn spawn(command: &mut Command) -> io::Result<(Child, Group)> {
+/// Starts the backend in a job of its own. `_orphan_grace` is not needed here: when the app is
+/// gone the job ends everything at once.
+///
+/// One gap is left open on purpose. The backend is created suspended and put in the job by a
+/// second call; if the app is killed between the two calls (a few machine instructions), the
+/// backend is in no job and stays behind, suspended: it runs no code, starts nothing and holds
+/// no port, but it is there until someone ends it. Closing the gap needs the job to be named
+/// when the process is created (`PROC_THREAD_ATTRIBUTE_JOB_LIST`), which Rust's `Command`
+/// cannot do; it would mean creating the process and its three pipes by hand. The other way,
+/// putting the app itself in a kill-on-close job that its children inherit, would also end
+/// what the app starts on the owner's behalf when the app quits: a browser opened from a link,
+/// or the installer of an update.
+pub fn spawn(command: &mut Command, _orphan_grace: Duration) -> io::Result<(Child, Group)> {
     let group = new_job()?;
     // Suspended, so it cannot start anything before it is in the job. No console window.
     command.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED);

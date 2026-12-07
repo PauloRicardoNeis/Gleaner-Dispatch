@@ -5,9 +5,10 @@
 //! container that belongs to this app alone, so stopping it can never reach a process that is
 //! not ours:
 //!
-//! - On Linux and macOS, a process group of its own. The backend is its leader, so the group's
-//!   id is the backend's process id. That id stays reserved until this app collects the
-//!   backend's exit status, which it does only after the last signal to the group.
+//! - On Linux and macOS, a process group of its own, led by a small watchdog process (see
+//!   unix.rs). The group's id is the watchdog's process id, which stays reserved until this app
+//!   collects the watchdog's exit status, and it does that only after the last signal to the
+//!   group.
 //! - On Windows, a job object. The backend is created suspended, put in the job, and only then
 //!   let run, so nothing it starts can slip out. The job is set to kill everything in it when
 //!   its last handle closes, and this app holds that handle: if the app crashes or is killed,
@@ -15,9 +16,12 @@
 //!
 //! The app also keeps a pipe to the backend's standard input open, and starts the backend with
 //! `GLEANER_EXIT_WHEN_STDIN_CLOSES=true`. When the app goes away for any reason the pipe closes
-//! and the backend shuts down the normal way, stopping its agents first. That covers macOS,
-//! where nothing else would notice a crashed parent. On Linux the backend is also asked to stop
-//! (SIGTERM) by the kernel when the app dies.
+//! and the backend shuts down the normal way, stopping its agents first. On Linux the backend
+//! is also asked to stop (SIGTERM) by the kernel when the app dies.
+//!
+//! A backend that is frozen notices neither. On Windows the job ends it anyway. On Linux and
+//! macOS the watchdog does: it outlives the app, and once the app is gone it gives the backend
+//! [`LaunchSpec::orphan_grace`] to shut down by itself and then ends the whole group by force.
 //!
 //! Stopping is gentle first: close the pipe, so the backend shuts down by itself, and wait. Then
 //! by force: on Unix SIGTERM and then SIGKILL to the whole group, on Windows ending the job.
@@ -60,6 +64,10 @@ pub struct LaunchSpec {
     pub port: u16,
     /// Where the backend's output goes.
     pub log: PathBuf,
+    /// How long the backend gets to shut down by itself when the app is gone without having
+    /// stopped it (it crashed or was killed), before everything it started is ended by force.
+    /// Windows needs no time: the job ends all of it at once.
+    pub orphan_grace: Duration,
     /// More environment variables for the backend (tests switch the usage collectors off this way).
     pub extra_env: Vec<(OsString, OsString)>,
 }
@@ -111,7 +119,7 @@ impl Backend {
         for (name, value) in &spec.extra_env {
             command.env(name, value);
         }
-        let (mut child, group) = platform::spawn(&mut command)?;
+        let (mut child, group) = platform::spawn(&mut command, spec.orphan_grace)?;
         let stdin = child.stdin.take();
         let mut output = Vec::new();
         if let Some(out) = child.stdout.take() {

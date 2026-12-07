@@ -6,7 +6,8 @@
 //!
 //! - `polite`: starts a child of its own (a stand-in for a coding agent), then waits for its
 //!   standard input to close and, like the real backend, stops its child and exits.
-//! - `stubborn`: starts a child, then ignores its standard input closing, so only force stops it.
+//! - `stubborn`: starts a child, then ignores its standard input closing, so only force stops it:
+//!   a stand-in for a backend that is frozen or stuck while shutting down.
 //!   Both fakes ignore SIGTERM.
 //! - `agent`: the stand-in agent; sleeps.
 //! - `shell`: a stand-in for the desktop app itself: starts a `polite` or `stubborn` backend and
@@ -116,6 +117,8 @@ fn start(folder: &Path, role: &str) -> Backend {
         data_dir: folder.join("data"),
         port: 1,
         log: folder.join("logs").join("backend.log"),
+        // Short, so the test of a killed app does not wait long for the watchdog.
+        orphan_grace: Duration::from_secs(1),
         extra_env: vec![
             ("FAKE_ROLE".into(), role.into()),
             ("FAKE_REPORT".into(), folder.join("pids").into_os_string()),
@@ -286,10 +289,22 @@ fn kill_pid(pid: u32) {
     }
 }
 
-/// The app is killed without any chance to clean up. On Windows the job goes with it, whatever
-/// the backend does; elsewhere the backend sees its standard input close and shuts down.
+/// The app is killed without any chance to clean up, and the backend behaves: it sees its
+/// standard input close and shuts down, taking its agent along. (On Windows the job has ended
+/// both before it could.)
 fn when_the_app_is_killed_the_backend_and_its_agent_end_too() {
-    let role = if cfg!(windows) { "stubborn" } else { "polite" };
+    kill_the_app_with_a_backend("polite");
+}
+
+/// The app is killed while the backend is frozen: it does not react to its standard input
+/// closing, nor to SIGTERM. Nobody is left to stop it but what the app set up beforehand: on
+/// Windows the job, on Linux and macOS the watchdog, which kills the whole group once the time
+/// to shut down politely is over.
+fn when_the_app_is_killed_a_frozen_backend_and_its_agent_are_ended_by_force() {
+    kill_the_app_with_a_backend("stubborn");
+}
+
+fn kill_the_app_with_a_backend(role: &str) {
     let tmp = tempfile::tempdir().unwrap();
     let mut shell = Command::new(std::env::current_exe().unwrap())
         .env("FAKE_ROLE", "shell")
@@ -343,6 +358,10 @@ fn run_tests() {
         (
             "when_the_app_is_killed_the_backend_and_its_agent_end_too",
             when_the_app_is_killed_the_backend_and_its_agent_end_too,
+        ),
+        (
+            "when_the_app_is_killed_a_frozen_backend_and_its_agent_are_ended_by_force",
+            when_the_app_is_killed_a_frozen_backend_and_its_agent_are_ended_by_force,
         ),
         (
             "the_backend_is_given_its_three_folders",
