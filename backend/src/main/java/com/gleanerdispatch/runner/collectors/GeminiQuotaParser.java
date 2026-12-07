@@ -1,5 +1,6 @@
 package com.gleanerdispatch.runner.collectors;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -22,7 +23,9 @@ import tools.jackson.databind.JsonNode;
  * </pre>
  *
  * (the field names are Gemini CLI's own {@code BucketInfo} type). Each model becomes a reading
- * whose kind is the model id, for anyone who wants a window per model in plans.yaml. A model
+ * whose kind is the model id, for anyone who wants a window per model in plans.yaml. Used is
+ * {@code 1 - remainingFraction}; a bucket without a fraction but with {@code remainingAmount}
+ * {@code "0"} is used up (100%), and a bucket that says neither is skipped. A model
  * with several buckets keeps its most used one. On top of that comes one {@code daily} reading
  * (1440 minutes) for the whole plan: the most used bucket of all, so the app never believes
  * there is more left than the tightest model has.
@@ -45,12 +48,11 @@ public final class GeminiQuotaParser {
         }
         Map<String, WindowReading> byModel = new LinkedHashMap<>();
         for (JsonNode bucket : root.path("buckets")) {
-            JsonNode fraction = bucket.path("remainingFraction");
             String model = bucket.path("modelId").asString("");
-            if (!fraction.isNumber() || model.isBlank()) {
+            Double used = usedPercent(bucket);
+            if (used == null || model.isBlank()) {
                 continue;
             }
-            double used = 100.0 * (1.0 - Math.clamp(fraction.asDouble(), 0.0, 1.0));
             Instant resetsAt = CollectorJson.instant(bucket.get("resetTime"));
             WindowReading reading = new WindowReading(model, null, used, resetsAt, null);
             byModel.merge(model, reading, (a, b) -> a.usedPercent() >= b.usedPercent() ? a : b);
@@ -62,5 +64,34 @@ public final class GeminiQuotaParser {
         WindowReading tightest = readings.stream().max(Comparator.comparingDouble(WindowReading::usedPercent)).orElseThrow();
         readings.add(new WindowReading(DAILY, DAILY_MINUTES, tightest.usedPercent(), tightest.resetsAt(), null));
         return readings;
+    }
+
+    /**
+     * How much of a bucket is used, from {@code remainingFraction}; without it, a
+     * {@code remainingAmount} of zero (or less) means the bucket is used up. Null when the
+     * bucket does not say enough to tell, e.g. only a positive amount with no total to compare.
+     */
+    private static Double usedPercent(JsonNode bucket) {
+        JsonNode fraction = bucket.path("remainingFraction");
+        if (fraction.isNumber()) {
+            return 100.0 * (1.0 - Math.clamp(fraction.asDouble(), 0.0, 1.0));
+        }
+        BigDecimal amount = decimal(bucket.path("remainingAmount"));
+        return amount != null && amount.signum() <= 0 ? 100.0 : null;
+    }
+
+    /** A number given as JSON number or, as Google's int64 fields are, as text; null otherwise. */
+    private static BigDecimal decimal(JsonNode node) {
+        if (node.isNumber()) {
+            return node.decimalValue();
+        }
+        if (node.isString()) {
+            try {
+                return new BigDecimal(node.asString().trim());
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return null;
     }
 }

@@ -1,9 +1,14 @@
 package com.gleanerdispatch.runner.collectors;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.util.HexFormat;
+import java.util.regex.Pattern;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -13,14 +18,28 @@ import tools.jackson.databind.JsonNode;
  * {@code ~/.gemini/oauth_creds.json}, which holds
  * {@code {"access_token": "...", "expiry_date": 1765000000000, "refresh_token": "...", ...}}.
  *
- * <p>Only the access token and its expiry are read. The token is read fresh on every use and
- * never stored, logged or put in an error message. We do not refresh an expired token (that
- * would mean borrowing Gemini CLI's own OAuth client); Gemini CLI refreshes it when it runs.
+ * <p>Only the access token, its expiry and a fingerprint of the sign-in are read. The token is
+ * read fresh on every use and never stored, logged or put in an error message. We do not refresh
+ * an expired token (that would mean borrowing Gemini CLI's own OAuth client); Gemini CLI
+ * refreshes it when it runs.
  */
 public class GeminiCredentials {
 
-    /** The token and when it stops working ({@code expiresAt} is null if the file did not say). */
-    public record Token(String accessToken, Instant expiresAt) {
+    /**
+     * What an OAuth bearer token may look like (RFC 6750 {@code b64token}). Anything else, such as
+     * a value with a line break, could not be sent in a header and is refused before any request.
+     */
+    private static final Pattern BEARER_TOKEN = Pattern.compile("[A-Za-z0-9\\-._~+/]+=*");
+
+    /**
+     * The token and when it stops working ({@code expiresAt} is null if the file did not say).
+     *
+     * @param signInId a one-way fingerprint of the sign-in (of the refresh token, which stays the
+     *                 same while Gemini CLI refreshes the access token and changes when you sign in
+     *                 again; of the access token if the file has no refresh token). It tells two
+     *                 sign-ins apart without keeping any secret.
+     */
+    public record Token(String accessToken, Instant expiresAt, String signInId) {
 
         /** Keeps the token out of logs if this record is ever printed. */
         @Override
@@ -59,6 +78,22 @@ public class GeminiCredentials {
         if (accessToken.isBlank()) {
             throw new SourceException("Gemini CLI credentials have no access_token. Sign in with Google in Gemini CLI.");
         }
-        return new Token(accessToken, CollectorJson.instant(root.get("expiry_date")));
+        if (!BEARER_TOKEN.matcher(accessToken).matches()) {
+            // A fixed message: no part of the value may reach the event log.
+            throw new SourceException("Gemini CLI credentials hold an access_token that is not a valid bearer token."
+                    + " Sign in with Google in Gemini CLI again.");
+        }
+        String refreshToken = root.path("refresh_token").asString("");
+        String signInId = fingerprint(refreshToken.isBlank() ? accessToken : refreshToken);
+        return new Token(accessToken, CollectorJson.instant(root.get("expiry_date")), signInId);
+    }
+
+    private static String fingerprint(String secret) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(secret.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("Every Java has SHA-256", e);
+        }
     }
 }

@@ -131,13 +131,23 @@ no prompt is sent and no quota is spent.
 
 The access token is the one Gemini CLI saved when you signed in with Google: the file
 `~/.gemini/oauth_creds.json`, keys `access_token` and `expiry_date` (milliseconds since 1970). It
-is read fresh on each tick and never stored, logged, or put in an error message. If you use Gemini
-CLI with an API key or Vertex AI instead, that file does not exist and the collector stays quiet.
+is read fresh on each tick and never stored, logged, or put in an error message. A token that is not
+a plain bearer token (for example one with a line break in it) is refused before any call, with a
+message that quotes none of it. If you use Gemini CLI with an API key or Vertex AI instead, that
+file does not exist and the collector stays quiet.
+
+When a call fails, the error (in the log, the `source_failure` event and `GET /api/collectors`)
+names the call and the HTTP status, plus Google's error code such as `PERMISSION_DENIED` when the
+answer has one. Nothing else from the answer is shown, since a server or proxy could echo the
+request, token included. Redirects are not followed, so the token only ever goes to `base-url`.
 
 The project id is, in this order: the `gemini.project` setting, the `GOOGLE_CLOUD_PROJECT` or
 `GOOGLE_CLOUD_PROJECT_ID` environment variable (Gemini CLI reads the same two), or the
 `cloudaicompanionProject` that `POST /v1internal:loadCodeAssist` returns for your account (the free
-tier gets a project Google manages). The lookup happens once per app start.
+tier gets a project Google manages). A looked-up project is kept for the sign-in it was found with
+(a one-way fingerprint of the file's `refresh_token`, which stays the same while Gemini CLI
+refreshes the access token). It is looked up again when you sign in to Gemini CLI again, perhaps
+with another account, and after the quota call answers HTTP 403 or 404.
 
 The answer is a list of buckets, one per model and kind of limit:
 
@@ -149,7 +159,9 @@ The answer is a list of buckets, one per model and kind of limit:
 ```
 
 Each model becomes the window `<plan id>.<model id>` (for example `google.gemini-2.5-pro`), with
-used = 100 × (1 − remainingFraction); a model with several buckets keeps its most used one. On top
+used = 100 × (1 − remainingFraction). A bucket without `remainingFraction` but with
+`remainingAmount` `"0"` is used up (100%); one with only a positive amount, or with neither, is
+skipped, since there is no total to compare the amount with. A model with several buckets keeps its most used one. On top
 of that, the window `<plan id>.daily` (1440 minutes, the one in the default `plans.yaml`) gets the
 **most used bucket of all models**, so the app never thinks there is more left than the tightest
 model has. To track a model on its own, add a window with its id as `kind` to the plan.

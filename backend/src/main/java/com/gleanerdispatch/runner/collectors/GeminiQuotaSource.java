@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -23,14 +24,40 @@ import com.gleanerdispatch.usage.SampleSource;
  *
  * <p>The project comes from the {@code project} setting, else {@code GOOGLE_CLOUD_PROJECT} or
  * {@code GOOGLE_CLOUD_PROJECT_ID} (as in Gemini CLI), else from {@code loadCodeAssist}, which
- * names the project Google set up for the account (free tier included). It is asked once and
- * kept until the app restarts.
+ * names the project Google set up for the account (free tier included). A project found that
+ * way is kept for the sign-in it was found with: it is looked up again when Gemini CLI is signed
+ * in to again (perhaps with another account), and after the quota call answers 403 or 404.
+ *
+ * <p>Error messages end up in the log, the event table and {@code GET /api/collectors}, so they
+ * carry the call and the HTTP status only, never text from the answer (a server could echo the
+ * request, token included). Redirects are not followed, so the token only goes to the base URL.
  */
 public class GeminiQuotaSource implements UsageSource {
 
     /** What Gemini CLI sends as its client metadata. */
     static final Map<String, String> CLIENT_METADATA = Map.of(
             "ideType", "IDE_UNSPECIFIED", "platform", "PLATFORM_UNSPECIFIED", "pluginType", "GEMINI");
+
+    /** Google's error codes ({@code error.status}) look like {@code PERMISSION_DENIED}; anything else is not shown. */
+    private static final Pattern ERROR_CODE = Pattern.compile("[A-Z][A-Z_]{0,63}");
+
+    /** A project found through {@code loadCodeAssist}, and the sign-in it was found with. */
+    private record DiscoveredProject(String signInId, String id) {
+    }
+
+    /** A call answered with an HTTP status other than 200. */
+    static final class HttpStatusException extends SourceException {
+        private final int status;
+
+        HttpStatusException(int status, String message) {
+            super(message);
+            this.status = status;
+        }
+
+        int status() {
+            return status;
+        }
+    }
 
     private final String baseUrl;
     private final GeminiCredentials credentials;
@@ -40,7 +67,7 @@ public class GeminiQuotaSource implements UsageSource {
     private final Duration timeout;
     private final Clock clock;
     private final HttpClient http;
-    private volatile String project;
+    private volatile DiscoveredProject discovered;
 
     public GeminiQuotaSource(String baseUrl, GeminiCredentials credentials, String project,
             Function<String, String> environment, String userAgent, Duration timeout, Clock clock) {
@@ -51,7 +78,10 @@ public class GeminiQuotaSource implements UsageSource {
         this.userAgent = userAgent;
         this.timeout = timeout;
         this.clock = clock;
-        this.http = HttpClient.newBuilder().connectTimeout(timeout).build();
+        this.http = HttpClient.newBuilder()
+                .connectTimeout(timeout)
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .build();
     }
 
     @Override
@@ -76,53 +106,91 @@ public class GeminiQuotaSource implements UsageSource {
             throw new SourceException("Gemini CLI sign-in token expired at " + token.expiresAt()
                     + ". Open Gemini CLI once so it refreshes the token.");
         }
-        String body = CollectorJson.MAPPER.writeValueAsString(Map.of("project", project(token)));
-        return GeminiQuotaParser.parse(post("retrieveUserQuota", body, token));
+        String fixedProject = fixedProject();
+        String project = fixedProject != null ? fixedProject : discoveredProject(token);
+        String body = CollectorJson.MAPPER.writeValueAsString(Map.of("project", project));
+        try {
+            return GeminiQuotaParser.parse(post("retrieveUserQuota", body, token));
+        } catch (HttpStatusException e) {
+            if (fixedProject == null && (e.status() == 403 || e.status() == 404)) {
+                // The project may belong to another account or be gone: ask Google again next time.
+                discovered = null;
+            }
+            throw e;
+        }
     }
 
-    private String project(GeminiCredentials.Token token) throws Exception {
-        if (project != null) {
-            return project;
-        }
-        String chosen = firstNonBlank(configuredProject, environment.apply("GOOGLE_CLOUD_PROJECT"),
+    /** The project from the settings or the environment, or null to ask Google. */
+    private String fixedProject() {
+        return firstNonBlank(configuredProject, environment.apply("GOOGLE_CLOUD_PROJECT"),
                 environment.apply("GOOGLE_CLOUD_PROJECT_ID"));
-        if (chosen == null) {
-            String body = CollectorJson.MAPPER.writeValueAsString(Map.of("metadata", CLIENT_METADATA));
-            JsonNode answer;
-            try {
-                answer = CollectorJson.MAPPER.readTree(post("loadCodeAssist", body, token));
-            } catch (JacksonException e) {
-                throw new SourceException("Gemini loadCodeAssist response is not valid JSON.");
-            }
-            chosen = firstNonBlank(answer.path("cloudaicompanionProject").asString(""));
-            if (chosen == null) {
-                throw new SourceException("Gemini did not name a Code Assist project for this account."
-                        + " Set gleaner.collectors.gemini.project (or GOOGLE_CLOUD_PROJECT) to your project id.");
-            }
+    }
+
+    /** The project Google set up for this sign-in, asked once per sign-in. */
+    private String discoveredProject(GeminiCredentials.Token token) throws Exception {
+        DiscoveredProject known = discovered;
+        if (known != null && known.signInId().equals(token.signInId())) {
+            return known.id();
         }
-        project = chosen;
-        return chosen;
+        String body = CollectorJson.MAPPER.writeValueAsString(Map.of("metadata", CLIENT_METADATA));
+        JsonNode answer;
+        try {
+            answer = CollectorJson.MAPPER.readTree(post("loadCodeAssist", body, token));
+        } catch (JacksonException e) {
+            throw new SourceException("Gemini loadCodeAssist response is not valid JSON.");
+        }
+        String id = firstNonBlank(answer.path("cloudaicompanionProject").asString(""));
+        if (id == null) {
+            throw new SourceException("Gemini did not name a Code Assist project for this account."
+                    + " Set gleaner.collectors.gemini.project (or GOOGLE_CLOUD_PROJECT) to your project id.");
+        }
+        discovered = new DiscoveredProject(token.signInId(), id);
+        return id;
     }
 
     private String post(String method, String json, GeminiCredentials.Token token) throws Exception {
-        HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/v1internal:" + method))
+        HttpResponse<String> response = http.send(request(method, json, token), HttpResponse.BodyHandlers.ofString());
+        int status = response.statusCode();
+        if (status == 401) {
+            throw new HttpStatusException(status, "Gemini " + method + " rejected the sign-in token (HTTP 401)."
+                    + " Open Gemini CLI once so it refreshes the token.");
+        }
+        if (status != 200) {
+            String code = errorCode(response.body());
+            throw new HttpStatusException(status, "Gemini " + method + " answered HTTP " + status
+                    + (code != null ? " (" + code + ")" : "") + ".");
+        }
+        return response.body();
+    }
+
+    private HttpRequest request(String method, String json, GeminiCredentials.Token token) throws SourceException {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + "/v1internal:" + method))
                 .timeout(timeout)
-                .header("Authorization", "Bearer " + token.accessToken())
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json")
                 .header("User-Agent", userAgent)
-                .POST(HttpRequest.BodyPublishers.ofString(json))
-                .build();
-        HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
-        if (response.statusCode() == 401) {
-            throw new SourceException("Gemini " + method + " rejected the sign-in token (HTTP 401)."
-                    + " Open Gemini CLI once so it refreshes the token.");
+                .POST(HttpRequest.BodyPublishers.ofString(json));
+        try {
+            builder.header("Authorization", "Bearer " + token.accessToken());
+        } catch (IllegalArgumentException e) {
+            // Java's message quotes the header value, i.e. the token: replace it with a fixed one.
+            throw new SourceException("Gemini CLI sign-in token cannot be sent in a header."
+                    + " Sign in with Google in Gemini CLI again.");
         }
-        if (response.statusCode() != 200) {
-            throw new SourceException("Gemini " + method + " answered HTTP " + response.statusCode() + ": "
-                    + shorten(response.body()));
+        return builder.build();
+    }
+
+    /**
+     * The {@code error.status} code of a Google error answer, such as {@code PERMISSION_DENIED}, or
+     * null. Only a value that looks like such a code is returned; free text never is.
+     */
+    static String errorCode(String body) {
+        try {
+            String code = CollectorJson.MAPPER.readTree(body == null ? "" : body).path("error").path("status").asString("");
+            return ERROR_CODE.matcher(code).matches() ? code : null;
+        } catch (JacksonException e) {
+            return null;
         }
-        return response.body();
     }
 
     private static String firstNonBlank(String... values) {
@@ -132,10 +200,5 @@ public class GeminiQuotaSource implements UsageSource {
             }
         }
         return null;
-    }
-
-    private static String shorten(String body) {
-        String oneLine = body == null ? "" : body.replaceAll("\\s+", " ").trim();
-        return oneLine.length() <= 200 ? oneLine : oneLine.substring(0, 200) + "...";
     }
 }
