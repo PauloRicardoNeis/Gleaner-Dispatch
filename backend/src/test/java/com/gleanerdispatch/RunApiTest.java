@@ -65,6 +65,8 @@ class RunApiTest {
                 .andExpect(jsonPath("$.executorId").value("claude-code-local"))
                 .andExpect(jsonPath("$.planId").value("test-plan"))
                 .andExpect(jsonPath("$.prompt").value("Add a file."))
+                // Started by hand, and the run says so.
+                .andExpect(jsonPath("$.trigger").value("RUN_NOW"))
                 .andExpect(jsonPath("$.usageBefore", hasSize(2)))
                 .andExpect(jsonPath("$.usageBefore[0].windowId").value("test-plan.five_hour"))
                 .andReturn().getResponse().getContentAsString();

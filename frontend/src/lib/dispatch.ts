@@ -1,6 +1,6 @@
 // Pure helpers for the dispatch part of the runs page: a readable sentence per decision, a plain
 // sentence for a plan's budget, and the decision history grouped by tick. Tested in dispatch.test.ts.
-import type { DispatchDecision, DispatchStatus, PlanDispatch } from "../api/client";
+import type { DispatchDecision, DispatchStatus, PlanDispatch, Run } from "../api/client";
 import { formatPercent, windowKindLabel } from "./labels";
 
 /** "DRY_RUN" → "Dry run", "LIVE" → "Live". */
@@ -73,6 +73,25 @@ export function budgetSentence(plan: PlanDispatch): string {
   const longest = (plan.windows ?? []).find((window) => window.longest === true);
   const windowName = longest != null ? `the ${windowKindLabel(longest.kind).toLowerCase()}` : "its longest window";
   return `Tasks may use up to ${formatPercent(budget)} of ${windowName} now.`;
+}
+
+/**
+ * The "Why now" line of a run. The run records how it was started; a dispatched run's decision
+ * names it by id, so its reason is exact. Nothing is guessed from times.
+ *
+ * @param decision the decision whose runId is this run, or null/undefined when there is none
+ */
+export function whyNow(trigger: Run["trigger"], decision: DispatchDecision | null | undefined): string {
+  if (trigger === "RUN_NOW") {
+    return "started by hand with Run now";
+  }
+  if (decision != null) {
+    const reason = decision.reason?.trim() ?? "";
+    return reason !== "" ? reason : "ripe quota was open and it was next in line";
+  }
+  return trigger === "DISPATCHED"
+    ? "picked by the dispatcher; its decision is older than the decision log keeps"
+    : "not recorded: the run is older than the record of how runs start";
 }
 
 /** The decisions of one dispatcher pass. */

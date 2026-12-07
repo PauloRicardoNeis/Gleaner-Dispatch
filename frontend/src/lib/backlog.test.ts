@@ -16,18 +16,19 @@ const views = [
   view("5", "recurring", A, "CHAT"),
   view("6", "paused", A),
   view("7", "done", A),
+  view("8", "disabled", A),
 ];
 
 describe("backlogGroups", () => {
   it("pins Needs you, then one group per plan, then paused", () => {
     const groups = backlogGroups(views.filter((v) => matches(v, NO_FILTERS)), [A, B], "plan");
-    expect(groups.map((group) => group.key)).toEqual(["needs", "plan-a", "plan-b", "paused"]);
+    expect(groups.map((group) => group.key)).toEqual(["needs", "plan-a", "plan-b", "paused", "disabled"]);
     expect(groups[1]!.rows.map((row) => row.id)).toEqual(["3", "5"]);
   });
 
   it("groups by status with Needs you first", () => {
     const groups = backlogGroups(views.filter((v) => matches(v, NO_FILTERS)), [A, B], "status");
-    expect(groups.map((group) => group.key)).toEqual(["needs", "running", "ready", "waiting", "recurring", "paused"]);
+    expect(groups.map((group) => group.key)).toEqual(["needs", "running", "ready", "waiting", "recurring", "paused", "disabled"]);
   });
 });
 

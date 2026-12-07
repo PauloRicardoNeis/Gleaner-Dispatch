@@ -5,13 +5,14 @@ import { Button, Group } from "@mantine/core";
 import { useNavigate } from "react-router";
 import type { Run } from "../../api/client";
 import { ApiError } from "../../api/client";
-import { useCancelRun, useDecisionHistory, useTranscript } from "../../api/dispatchQueries";
+import { useCancelRun, useRunDecision, useTranscript } from "../../api/dispatchQueries";
 import { useModel } from "../../api/useModel";
 import { Kbd, Meter } from "../../components/ui/parts";
 import { InspectorSection, KV } from "../../components/ui/panes";
+import { whyNow } from "../../lib/dispatch";
 import { formatPercent } from "../../lib/labels";
 import { runCost, runResult, runResultText } from "../../lib/model";
-import { isActiveRun, isHttpLink, runDuration } from "../../lib/runs";
+import { isActiveRun, isHttpLink, runDuration, startStep } from "../../lib/runs";
 import { formatClock } from "../../lib/time";
 import { parseTranscript } from "../../lib/transcript";
 
@@ -116,19 +117,17 @@ export function RunInspector({ run, compact = false }: { run: Run; compact?: boo
   );
 }
 
+/** Why the run started: by hand, or the reason of the decision that names it (see whyNow). */
 function WhyNow({ run }: { run: Run }) {
-  const decisions = useDecisionHistory(true);
-  const startedMs = Date.parse(run.startedAt ?? run.createdAt ?? "");
-  const decision = (decisions.data ?? []).find(
-    (candidate) => candidate.taskId === run.taskId && candidate.decision === "LAUNCHED" && Math.abs(Date.parse(candidate.at ?? "") - startedMs) < 20 * 60 * 1000,
-  );
-  return <KV k="Why now">{decision?.reason != null && decision.reason !== "" ? decision.reason : decision != null ? "ripe quota was open and it was next in line" : "started by hand, or before the decision log"}</KV>;
+  // A run started by hand has no decision to look up.
+  const decision = useRunDecision(run.trigger === "RUN_NOW" ? undefined : run.id);
+  return <KV k="Why now">{decision.isLoading ? "…" : decision.isError ? "could not load the decision" : whyNow(run.trigger, decision.data)}</KV>;
 }
 
 function Steps({ run, planName }: { run: Run; planName: string }) {
   const steps: { at: string; text: string; live?: boolean }[] = [];
   if (run.createdAt != null) {
-    steps.push({ at: run.createdAt, text: "picked by the dispatcher" });
+    steps.push({ at: run.createdAt, text: startStep(run.trigger) });
   }
   if (run.startedAt != null) {
     steps.push({ at: run.startedAt, text: `started on ${planName}` });

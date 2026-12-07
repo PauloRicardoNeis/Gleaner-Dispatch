@@ -18,7 +18,7 @@ export interface BacklogFilters {
 export const NO_FILTERS: BacklogFilters = { lane: "all", kind: "all", plan: "all", text: "" };
 
 /** The lanes the status filter offers, in the order of the table. */
-export const FILTER_LANES: readonly TaskLane[] = ["needs", "running", "ready", "waiting", "recurring", "paused", "done"];
+export const FILTER_LANES: readonly TaskLane[] = ["needs", "running", "ready", "waiting", "recurring", "paused", "disabled", "done"];
 
 export function matches(view: TaskView, filters: BacklogFilters): boolean {
   // Finished tasks only show when asked for.
@@ -68,7 +68,7 @@ export function backlogGroups(views: TaskView[], plans: PlanView[], groupBy: Gro
     return groups;
   }
 
-  const queued = rest.filter((view) => view.lane !== "paused" && view.lane !== "done");
+  const queued = rest.filter((view) => view.lane !== "paused" && view.lane !== "disabled" && view.lane !== "done");
   for (const plan of plans) {
     groups.push({
       key: `plan-${plan.id}`,
@@ -82,7 +82,7 @@ export function backlogGroups(views: TaskView[], plans: PlanView[], groupBy: Gro
   if (unrouted.length > 0) {
     groups.push({ key: "unrouted", label: "No plan can take these", plan: null, rust: false, rows: unrouted });
   }
-  for (const lane of ["paused", "done"] as const) {
+  for (const lane of ["paused", "disabled", "done"] as const) {
     const rows = rest.filter((view) => view.lane === lane);
     if (rows.length > 0) {
       groups.push({ key: lane, label: LANE_LABELS[lane], plan: null, rust: false, rows });

@@ -72,6 +72,21 @@ describe("taskViews", () => {
     expect(byId.get("other")!.plan?.id).toBe("b");
   });
 
+  it("puts a switched-off task in its own lane, out of the dispatch order", () => {
+    const views = taskViews(
+      [task("off", { rank: 1, enabled: false, estimate: { costPercent: 6 } }), task("on", { rank: 2, estimate: { costPercent: 6 } })],
+      { plans, routes, runs: [], estimates: [], nowMs: NOW },
+    );
+    const byId = new Map(views.map((view) => [view.id, view]));
+    expect(byId.get("off")!.lane).toBe("disabled");
+    expect(byId.get("off")!.order).toBeNull();
+    expect(byId.get("off")!.rowStatus).toBe("switched off");
+    // It takes no quota, so the next task is first in line and gets the ripe room.
+    expect(byId.get("on")!.lane).toBe("ready");
+    expect(byId.get("on")!.order).toBe(1);
+    expect(views.map((view) => view.id)).toEqual(["on", "off"]);
+  });
+
   it("puts a task with an active run in the running lane", () => {
     const views = taskViews([task("t", { status: "RUNNING" })], {
       plans,

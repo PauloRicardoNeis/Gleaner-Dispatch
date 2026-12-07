@@ -229,6 +229,30 @@ Added task weekly-coverage-review (ready).
 Calls `POST /api/tasks`. Only the options you typed are sent; the backend fills in the defaults
 and checks the rest (an unknown route, a code task without `--repo`, a taken id).
 
+### `edit-task <id> [options]`
+
+Changes a task. Only the options you type are sent, so everything else stays as it is. The
+options are those of `add-task` except `--id`, plus:
+
+| Option | Meaning |
+| --- | --- |
+| `--enable`, `--disable` | Let the dispatcher run the task, or keep it listed but never run (`enabled: false`). |
+| `--review`, `--no-review` | Whether the task starts as `needs_review`. Its current status stays; use `approve` for a waiting task. |
+| `--clear <fields>` | Take fields back to their default, comma-separated: `rank`, `base-branch`, `delivery`, `cost`, `max-minutes`, `route`, `deadline`, `every`. |
+
+```
+$ ./gleaner edit-task fix-the-flaky-login-test --title "Fix the login test" --base-branch develop --clear deadline
+Changed task fix-the-flaky-login-test.
+
+$ ./gleaner edit-task fix-the-flaky-login-test
+edit-task needs at least one option: what to change
+Usage: gleaner edit-task <id> [options]
+```
+
+Calls `PATCH /api/tasks/{id}` with only the fields given; `--clear` sends them as `null`. The
+backend rewrites the task's file (all of it, without its comments, unless only the rank changed)
+and refuses a task that is running. See "Editing a task" in [tasks.md](tasks.md).
+
 ### `approve <id>`, `cancel <id>`, `pause-task <id>`, `resume-task <id>`
 
 The owner's buttons. `approve` moves `needs_review` to `ready`; `cancel` takes the task out for
@@ -260,7 +284,7 @@ $ ./gleaner rank fix-the-flaky-login-test 5
 Task fix-the-flaky-login-test now has rank 5.
 ```
 
-Calls `PATCH /api/tasks/{id}` with `{"rank": 5}`.
+Calls `PATCH /api/tasks/{id}` with `{"rank": 5}`, the shortest edit (see `edit-task`).
 
 ## Dispatch and runs
 

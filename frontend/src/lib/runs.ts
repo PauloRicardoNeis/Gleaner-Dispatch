@@ -5,6 +5,18 @@ import type { Run, WindowUsage } from "../api/client";
 import { formatDuration, MINUTE_MS } from "./time";
 
 /** True while the run still occupies its plan (queued or running). */
+/** The first step of a run in its inspector: who started it. Old runs did not record it. */
+export function startStep(trigger: Run["trigger"]): string {
+  switch (trigger) {
+    case "DISPATCHED":
+      return "picked by the dispatcher";
+    case "RUN_NOW":
+      return "started by hand";
+    default:
+      return "created";
+  }
+}
+
 export function isActiveRun(run: Run): boolean {
   return run.status === "QUEUED" || run.status === "RUNNING";
 }
