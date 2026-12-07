@@ -185,6 +185,57 @@ gleaner:
         - TMP
         # Where Git Bash is, which Claude Code needs on Windows, when it is not in the usual place.
         - CLAUDE_CODE_GIT_BASH_PATH
+    codex:
+      # "codex" searches your PATH; a full path also works. A list adds fixed first arguments,
+      # for example [node, "C:/Users/you/AppData/Roaming/npm/node_modules/@openai/codex/bin/codex.js"].
+      command: codex
+      # There is no sandbox setting on purpose: a code task always runs with --sandbox workspace-write
+      # (it can write inside its worktree and nowhere else, and has no network), a chat task with
+      # --sandbox read-only, and neither is ever asked for approval. See docs/runner.md.
+      # Added to the end of the command line as they are, one list item per argument.
+      # The flags that switch the sandbox or the approvals off are refused at startup.
+      extra-args: []
+      # The only environment variables the agent's process gets. Deliberately not on the list:
+      # OPENAI_API_KEY and CODEX_API_KEY (the run would be billed to the API instead of your
+      # subscription) and anything else the daemon happens to have.
+      env-passthrough:
+        - PATH
+        - HOME
+        - USER
+        - LOGNAME
+        - SHELL
+        - LANG
+        - LC_ALL
+        - LC_CTYPE
+        - TZ
+        - TERM
+        - TMPDIR
+        # Where Codex keeps its settings and sign-in, when you moved them.
+        - CODEX_HOME
+        - XDG_CONFIG_HOME
+        - XDG_DATA_HOME
+        - XDG_STATE_HOME
+        - XDG_CACHE_HOME
+        # Needed only behind a company proxy.
+        - HTTPS_PROXY
+        - HTTP_PROXY
+        - NO_PROXY
+        - NODE_EXTRA_CA_CERTS
+        # Windows equivalents of HOME, USER and TMPDIR.
+        - USERPROFILE
+        - HOMEDRIVE
+        - HOMEPATH
+        - USERNAME
+        - APPDATA
+        - LOCALAPPDATA
+        - PROGRAMDATA
+        - PROGRAMFILES
+        - SYSTEMROOT
+        - WINDIR
+        - COMSPEC
+        - PATHEXT
+        - TEMP
+        - TMP
 
 springdoc:
   swagger-ui:
