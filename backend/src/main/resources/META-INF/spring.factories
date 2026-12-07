@@ -1,1 +1,2 @@
+org.springframework.boot.EnvironmentPostProcessor=com.gleanerdispatch.GleanerHome
 org.springframework.context.ApplicationListener=com.gleanerdispatch.store.DataDirectoryInitializer

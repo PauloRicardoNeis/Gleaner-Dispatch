@@ -15,7 +15,7 @@ import tools.jackson.databind.JsonNode;
  */
 final class JsonText {
 
-    private static final int MAX_CELL = 60;
+    private static final int MAX_CELL = 100;
 
     private final Format format;
 
@@ -42,7 +42,8 @@ final class JsonText {
     /**
      * A list of objects as a table. When at least two of the {@code preferred} fields are present
      * only those are shown, in that order, to keep the table narrow; otherwise every field is a column.
-     * Columns that are empty in every row are left out.
+     * Columns that are empty in every row are left out, and so are columns that hold whole objects
+     * or lists of objects, which do not fit a cell ({@code --json} shows those).
      */
     String table(JsonNode array, String indent, List<String> preferred) {
         StringBuilder text = new StringBuilder();
@@ -166,6 +167,16 @@ final class JsonText {
                 }
             }
         }
+        // A cell is one line: a field that is a whole object or a list of objects in some row cannot be a column.
+        present.removeIf(column -> {
+            for (JsonNode item : array) {
+                JsonNode value = item.get(column);
+                if (value != null && value.isContainer() && !isShortValue(value)) {
+                    return true;
+                }
+            }
+            return false;
+        });
         List<String> columns = preferred.stream().filter(present::contains).toList();
         if (columns.size() < 2) {
             columns = List.copyOf(present);
@@ -185,8 +196,7 @@ final class JsonText {
         if (value == null || value.isNull()) {
             return null;
         }
-        String text = value.isArray() || (value.isObject() && value.isEmpty()) ? shortValue(value)
-                : value.isObject() ? value.toString() : format.value(value, false);
+        String text = value.isContainer() ? shortValue(value) : format.value(value, false);
         text = text.strip().replaceAll("\\s+", " ");
         return text.length() > MAX_CELL ? text.substring(0, MAX_CELL - 3) + "..." : text;
     }

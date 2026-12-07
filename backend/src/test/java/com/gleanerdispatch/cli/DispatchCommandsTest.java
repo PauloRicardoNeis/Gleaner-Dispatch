@@ -93,6 +93,32 @@ class DispatchCommandsTest {
     }
 
     @Test
+    void aTableLeavesOutWhatDoesNotFitACellAndKeepsReasonsWhole() {
+        backend.on("GET /api/dispatch", """
+                {"mode": "DRY_RUN", "plans": [
+                  {"planId": "chatgpt-plus", "budgetPercent": 0,
+                   "budgetReason": "window chatgpt-plus.five_hour: cold start: too little history to forecast",
+                   "windows": [{"windowId": "chatgpt-plus.five_hour", "kind": "five_hour", "lengthMinutes": 300}]},
+                  {"planId": "google", "budgetPercent": 0, "budgetReason": "window google.daily: no forecast yet",
+                   "windows": [{"windowId": "google.daily", "kind": "daily", "lengthMinutes": 1440}]}]}
+                """);
+        backend.on("GET /api/dispatch/decisions", "[]");
+
+        FakeBackend.Result result = backend.run("dispatch");
+
+        assertThat(result.out()).isEqualTo("""
+                Dispatch
+                  Mode: dry_run
+                  Plans:
+                    PLAN ID       BUDGET PERCENT  BUDGET REASON
+                    chatgpt-plus  0               window chatgpt-plus.five_hour: cold start: too little history to forecast
+                    google        0               window google.daily: no forecast yet
+
+                Latest decisions: none yet.
+                """);
+    }
+
+    @Test
     void dispatchAsJsonPrintsBothAnswersInOneObject() {
         backend.on("GET /api/dispatch", "{\"mode\": \"AUTO\"}");
         backend.on("GET /api/dispatch/decisions", "[]");

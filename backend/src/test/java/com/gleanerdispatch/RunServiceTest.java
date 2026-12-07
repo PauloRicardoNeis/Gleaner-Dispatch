@@ -60,6 +60,7 @@ class RunServiceTest {
         registry.add("gleaner.config-dir", CONFIG_DIR::toString);
         registry.add("gleaner.data-dir", DATA_DIR::toString);
         RunnerFixtures.register(registry, "gleaner.runner.claude-code.command", RunnerFixtures.fakeClaude());
+        RunnerFixtures.register(registry, "gleaner.runner.codex.command", RunnerFixtures.fakeCodex());
         RunnerFixtures.register(registry, "gleaner.runner.gh-command", RunnerFixtures.missingProgram(WORK_DIR, "no-such-gh"));
         registry.add("gleaner.runner.kill-grace", () -> "PT2S");
     }
@@ -175,14 +176,15 @@ class RunServiceTest {
     }
 
     @Test
-    void anExecutorTypeNobodyBuiltYetFailsTheRunCleanly() {
+    void aRunOnACodexExecutorIsDoneByCodex() {
         Run run = runs.start(codeTask("for-codex", "Add a file."), executor("codex-local"));
 
-        Run failed = awaitEnd(run.id());
+        Run finished = awaitEnd(run.id());
 
-        assertThat(failed.status()).isEqualTo(RunStatus.FAILED);
-        assertThat(failed.message()).isEqualTo("no executor for type CODEX yet");
-        assertThat(backlog.get("for-codex").status()).isEqualTo(TaskStatus.FAILED);
+        assertThat(finished.status()).as(finished.message()).isEqualTo(RunStatus.SUCCEEDED);
+        assertThat(finished.message()).startsWith("Codex finished. 1 commit(s) on branch " + run.branch());
+        assertThat(git(REPO, "show", run.branch() + ":gleaner-fake.txt")).isEqualTo("Add a file.");
+        assertThat(backlog.get("for-codex").status()).isEqualTo(TaskStatus.DONE);
     }
 
     @Test
