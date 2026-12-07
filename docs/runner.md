@@ -153,7 +153,17 @@ Where the two differ:
 | A turn limit | `max-turns` | None; only the task's `max_minutes` |
 | Web access in a chat task | WebSearch and WebFetch | None by default |
 
-Asset tasks are not supported yet.
+For an **asset task** (delivery `file`): run `<agent>` in an empty folder (`data/scratch/run-<id>`)
+where it may write files, and nowhere else. The prompt gets one paragraph added that says so: the
+files it leaves in the folder are the delivery. Afterwards the runner copies every regular file it
+left, with its sub-folders, to `data/outbox/<task-id>-run-<id>/` (the folder appears whole or not
+at all), and writes the agent's closing message to `data/outbox/<task-id>-run-<id>.md`.
+
+- Links the agent leaves are never followed or delivered (one could point anywhere on your
+  computer); the run's message lists what was left out.
+- No files means a failed run. More than 200 files or 500 MB is not delivered either.
+- An existing outbox folder is never overwritten. When the files cannot be delivered, or the agent
+  failed after making some, the scratch folder is kept and the message says where.
 
 ## Guardrails
 
@@ -168,6 +178,7 @@ Asset tasks are not supported yet.
 | Stop at 1.5x the cost estimate | Usage is read every 2 minutes while a run is active; a run during which the plan's longest window rose by more than 1.5 times its estimate is cancelled. See "The 1.5x stop". | `RunService.stopOverruns` |
 | One run per plan | `RunService.start` refuses a second run on a plan with an active one (HTTP 409 for run-now). | `RunService` |
 | Output is a branch or draft PR; nothing merges | Pull requests are always opened with `--draft`. There is no code that merges. | `openDraftPullRequest` |
+| Asset tasks write only in their own folder | An asset task runs in an empty scratch folder. Claude Code may edit files only under it (`Edit(./**)`, no Bash); Codex gets `workspace-write` there. The runner copies only regular files out; links are never followed or delivered, and an existing delivery is never overwritten. | `asset-allowed-tools`, `CliAgentExecutor.runAssetTask` |
 | Untrusted input runs read-only | Chat tasks run in an empty folder: Claude Code has web tools but none that write or run, Codex is started with its `read-only` sandbox (not verified). Code tasks have no web access by default. | `chat-tools`, `allowed-tools`, `CodexExecutor.command` |
 | Kill switch | "Pause everything" cancels every active run and "pause one plan" cancels that plan's run; the tasks go back to `ready`. `POST /api/runs/{id}/cancel` stops one run. | `PauseService`, `RunService.cancelBecausePaused` |
 | Audit | The `run` row keeps the prompt as sent, both usage readings and the result link; the transcript keeps every line the agent printed and every git command the runner ran. | `RunRepository`, `Transcript` |
@@ -214,9 +225,11 @@ data/
 ├─ gleaner.db                       the database (runs are in the "run" table)
 ├─ worktrees/run-<id>/              code tasks: where the agent works. Removed after delivery,
 │                                   kept after a failure, a timeout or a cancel.
-├─ scratch/run-<id>/                chat tasks: the empty folder the agent runs in. Always removed.
+├─ scratch/run-<id>/                chat and asset tasks: the empty folder the agent runs in. Removed,
+│                                   except when an asset run's files could not be delivered.
 ├─ transcripts/run-<id>.jsonl       the audit trail of one run, kept for good
-└─ outbox/<task-id>-run-<id>.md     chat tasks: the final answer
+├─ outbox/<task-id>-run-<id>.md     chat tasks: the final answer; asset tasks: the agent's closing note
+└─ outbox/<task-id>-run-<id>/       asset tasks: the files the agent made
 ```
 
 A transcript has one JSON object per line. Lines with `"type":"gleaner"` are the runner's own
@@ -245,6 +258,7 @@ The ones you are most likely to change:
 | `claude-code.permission-mode` | `acceptEdits` | Permission mode for code tasks. |
 | `claude-code.max-turns` | `40` | The agent stops after this many turns. |
 | `claude-code.chat-tools`, `chat-allowed-tools`, `chat-permission-mode` | read-only tools, `dontAsk` | The same for chat tasks. |
+| `claude-code.asset-tools`, `asset-allowed-tools`, `asset-permission-mode` | `Read,Write,Edit,Glob,Grep,WebSearch,WebFetch`; allowed `Edit(./**),WebSearch,WebFetch`; `dontAsk` | The same for asset tasks: file edits are allowed only inside the run's own folder. |
 | `claude-code.extra-args` | none | Extra arguments, one list item each. |
 | `claude-code.env-passthrough` | `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_GIT_BASH_PATH` | Variables only Claude Code needs, added to the shared `env-passthrough` below. `ANTHROPIC_API_KEY` is deliberately not on it: with that variable set, Claude Code bills the API instead of your subscription. |
 | `codex.command` | `codex` | The program to start, as for Claude Code. On Windows see below. |
@@ -334,6 +348,17 @@ claude -p --output-format stream-json --verbose --permission-mode dontAsk
   --max-turns 40 [--model <model>] [extra args]
 ```
 
+For an asset task:
+
+```
+claude -p --output-format stream-json --verbose --permission-mode dontAsk
+  --tools "Read,Write,Edit,Glob,Grep,WebSearch,WebFetch" --allowedTools "Edit(./**),WebSearch,WebFetch"
+  --max-turns 40 [--model <model>] [extra args]
+```
+
+`Edit(./**)` is Claude Code's permission rule for "file edits under the current folder"; it covers
+the Write tool too. Anything else that changes files is refused, because nobody is there to approve it.
+
 ### Codex
 
 For a code task (again the prompt goes to standard input: `codex exec` reads it from there when
@@ -351,7 +376,10 @@ codex exec --json --color never --sandbox read-only -c approval_policy=never
   --skip-git-repo-check [--model <model>] --output-last-message <temporary file> [extra args]
 ```
 
-`--skip-git-repo-check` is there because a chat task's empty folder is not a git repository.
+For an asset task, the same as a chat task but with `--sandbox workspace-write`: its commands may
+write only in its own empty folder (and the system's temporary folder, as Codex's sandbox allows).
+
+`--skip-git-repo-check` is there because a chat or asset task's empty folder is not a git repository.
 
 ### What was confirmed and what is a guess
 

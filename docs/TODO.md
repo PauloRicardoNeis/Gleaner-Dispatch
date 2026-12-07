@@ -74,7 +74,7 @@ Legend: `[x]` done, `[~]` built but not yet proven against the real provider or 
 - [~] Codex local executor (`codex exec`, on a flow shared with Claude Code; its command line was checked against `--help` only)
 - [ ] Gemini usage collector (source still to verify)
 - [ ] Cloud agent executors (Claude Code on the web, Codex cloud)
-- [ ] Asset deliverables
+- [x] Asset deliverables: asset tasks run in an empty folder where the agent may write, and the files it leaves go to `outbox/<task>-run-<id>/` (docs/runner.md); proven with a fake agent only
 - [~] Run as a background service on login (`service/`, see docs/service.md; the Windows scripts were tried with a throw-away copy, the scheduled task was never registered, and the Linux and macOS templates are untried)
 
 ## Known gaps and follow-ups
@@ -106,6 +106,7 @@ dashboard, the command line and a failing run all behaved.
       Code again and check `gleaner collectors`)
 - [x] `codex app-server` rate limits call works with the installed Codex version (Codex CLI 0.169.1 on Windows:
       both windows read)
+- [ ] An asset task on real Claude Code and Codex: `Edit(./**)` lets Claude Code write in its folder and nowhere else, and Codex's `workspace-write` sandbox does the same
 - [ ] Claude Code headless flags and allowed-tools list behave as expected on a real repo
 - [ ] Plan names and windows in `config/plans.yaml` match the real subscriptions
 - [ ] Reading Claude usage every 2 minutes during a run does not hit a rate limit
