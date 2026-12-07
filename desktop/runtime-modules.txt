@@ -1,0 +1,38 @@
+# The Java modules in the runtime bundled with the desktop app (built with jlink by
+# `./gradlew desktopResources` in backend/). One per line; "#" starts a comment.
+#
+# A Spring Boot jar keeps its libraries inside itself, where jdeps cannot see how they are
+# used by reflection, so this list was chosen by hand: first what jdeps finds in the jar's
+# classes and libraries
+#   jdeps --ignore-missing-deps --multi-release 21 --print-module-deps \
+#         --class-path 'BOOT-INF/lib/*' BOOT-INF/lib/*.jar BOOT-INF/classes
+# (run in a folder where the jar was unzipped), then what is only reached at run time.
+# CI starts the backend on this runtime on Windows, Linux and macOS (checkDesktopRuntime), so a
+# module missing at start-up fails the build there and not on someone's first launch.
+
+# Found by jdeps (java.sql.rowset brings java.sql, java.naming, java.logging and java.xml).
+java.base
+java.compiler
+java.desktop
+java.instrument
+java.management
+java.net.http
+java.prefs
+java.scripting
+java.security.jgss
+java.sql.rowset
+jdk.jfr
+jdk.unsupported
+
+# Reached only at run time, so jdeps cannot see them.
+# Elliptic-curve TLS (in Java 21 still a module of its own): the Claude usage reading over HTTPS.
+jdk.crypto.ec
+# Character sets beyond the basic ones, such as the console code pages of Windows (cp850), for
+# reading the output of git, gh and the agents.
+jdk.charsets
+# Opening zip and jar files as folders.
+jdk.zipfs
+# Process and memory figures that Spring Boot and Tomcat ask the JVM for.
+jdk.management
+# Looking up a host name through DNS from Java's naming API (JNDI), which Tomcat may touch.
+jdk.naming.dns

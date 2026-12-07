@@ -32,10 +32,17 @@ pub fn preferred(env_port: Option<&str>, settings_port: Option<u16>) -> u16 {
 
 /// Decides from who is on the preferred port. `find_free` is asked only when another program
 /// has the port.
-pub fn plan(preferred: u16, occupant: Occupant, find_free: impl FnOnce() -> io::Result<u16>) -> io::Result<Plan> {
+pub fn plan(
+    preferred: u16,
+    occupant: Occupant,
+    find_free: impl FnOnce() -> io::Result<u16>,
+) -> io::Result<Plan> {
     match occupant {
         Occupant::Free => Ok(Plan::Start { port: preferred }),
-        Occupant::Gleaner(info) => Ok(Plan::Attach { port: preferred, info }),
+        Occupant::Gleaner(info) => Ok(Plan::Attach {
+            port: preferred,
+            info,
+        }),
         Occupant::Other(_) => Ok(Plan::Start { port: find_free()? }),
     }
 }
@@ -70,12 +77,18 @@ mod tests {
 
     #[test]
     fn a_free_port_is_used() {
-        assert_eq!(plan(8080, Occupant::Free, never).unwrap(), Plan::Start { port: 8080 });
+        assert_eq!(
+            plan(8080, Occupant::Free, never).unwrap(),
+            Plan::Start { port: 8080 }
+        );
     }
 
     #[test]
     fn a_gleaner_on_the_port_is_attached_to() {
-        let info = GleanerInfo { pid: Some(5), ..Default::default() };
+        let info = GleanerInfo {
+            pid: Some(5),
+            ..Default::default()
+        };
         assert_eq!(
             plan(8080, Occupant::Gleaner(info.clone()), never).unwrap(),
             Plan::Attach { port: 8080, info }

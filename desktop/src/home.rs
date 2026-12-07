@@ -98,11 +98,21 @@ pub fn prepare(home: &Home, default_config: &Path) -> io::Result<Prepared> {
         return Ok(prepared);
     }
     fs::create_dir_all(&home.config_dir)?;
-    copy_missing(default_config, &home.config_dir, Path::new(""), &mut prepared.copied)?;
+    copy_missing(
+        default_config,
+        &home.config_dir,
+        Path::new(""),
+        &mut prepared.copied,
+    )?;
     Ok(prepared)
 }
 
-fn copy_missing(from: &Path, to: &Path, relative: &Path, copied: &mut Vec<PathBuf>) -> io::Result<()> {
+fn copy_missing(
+    from: &Path,
+    to: &Path,
+    relative: &Path,
+    copied: &mut Vec<PathBuf>,
+) -> io::Result<()> {
     let mut entries: Vec<_> = fs::read_dir(from)?.collect::<Result<_, _>>()?;
     entries.sort_by_key(|e| e.file_name());
     for entry in entries {
@@ -123,7 +133,11 @@ fn copy_missing(from: &Path, to: &Path, relative: &Path, copied: &mut Vec<PathBu
 
 /// Copies one file unless the target exists. Returns true when it copied.
 fn copy_if_new(source: &Path, target: &Path) -> io::Result<bool> {
-    let mut out = match fs::OpenOptions::new().write(true).create_new(true).open(target) {
+    let mut out = match fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(target)
+    {
         Ok(file) => file,
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Ok(false),
         Err(e) => return Err(e),
@@ -147,7 +161,11 @@ mod tests {
         fs::create_dir_all(config.join("tasks").join("examples")).unwrap();
         fs::write(config.join("plans.yaml"), "plans: default\n").unwrap();
         fs::write(config.join("routes.yaml"), "routes: default\n").unwrap();
-        fs::write(config.join("tasks").join("examples").join("review.yaml"), "task: example\n").unwrap();
+        fs::write(
+            config.join("tasks").join("examples").join("review.yaml"),
+            "task: example\n",
+        )
+        .unwrap();
         config
     }
 
@@ -165,7 +183,10 @@ mod tests {
         assert_eq!(home.logs_dir(), home.root.join("data").join("logs"));
         assert!(!home.chosen_by_owner);
 
-        let env = HomeEnv { home: Some("/srv/gleaner".into()), ..Default::default() };
+        let env = HomeEnv {
+            home: Some("/srv/gleaner".into()),
+            ..Default::default()
+        };
         let home = resolve(&env, app_data);
         assert_eq!(home.root, PathBuf::from("/srv/gleaner"));
         assert!(home.chosen_by_owner);
@@ -200,7 +221,10 @@ mod tests {
                 Path::new("tasks").join("examples").join("review.yaml"),
             ]
         );
-        assert_eq!(fs::read_to_string(home.config_dir.join("plans.yaml")).unwrap(), "plans: default\n");
+        assert_eq!(
+            fs::read_to_string(home.config_dir.join("plans.yaml")).unwrap(),
+            "plans: default\n"
+        );
         assert!(home.logs_dir().is_dir());
     }
 
@@ -216,7 +240,10 @@ mod tests {
         let prepared = prepare(&home, &defaults).unwrap();
 
         assert!(prepared.copied.is_empty());
-        assert_eq!(fs::read_to_string(home.config_dir.join("plans.yaml")).unwrap(), "plans: mine\n");
+        assert_eq!(
+            fs::read_to_string(home.config_dir.join("plans.yaml")).unwrap(),
+            "plans: mine\n"
+        );
         assert!(!home.config_dir.join("routes.yaml").exists());
     }
 
@@ -233,23 +260,38 @@ mod tests {
 
         assert_eq!(
             prepared.copied,
-            vec![PathBuf::from("plans.yaml"), Path::new("tasks").join("examples").join("review.yaml")]
+            vec![
+                PathBuf::from("plans.yaml"),
+                Path::new("tasks").join("examples").join("review.yaml")
+            ]
         );
-        assert_eq!(fs::read_to_string(home.config_dir.join("routes.yaml")).unwrap(), "routes: mine\n");
+        assert_eq!(
+            fs::read_to_string(home.config_dir.join("routes.yaml")).unwrap(),
+            "routes: mine\n"
+        );
     }
 
     #[test]
     fn works_in_a_folder_with_spaces_and_accents() {
         let tmp = tempfile::tempdir().unwrap();
         let defaults = default_config(&tmp.path().join("Configuração padrão"));
-        let app_data = tmp.path().join("Usuários").join("João da Silva").join("Área de trabalho");
+        let app_data = tmp
+            .path()
+            .join("Usuários")
+            .join("João da Silva")
+            .join("Área de trabalho");
         let home = home_in(&app_data);
 
         let prepared = prepare(&home, &defaults).unwrap();
 
         assert_eq!(prepared.copied.len(), 3);
         assert!(home.root.ends_with("Gleaner Dispatch"));
-        assert!(home.config_dir.join("tasks").join("examples").join("review.yaml").is_file());
+        assert!(home
+            .config_dir
+            .join("tasks")
+            .join("examples")
+            .join("review.yaml")
+            .is_file());
         assert!(home.logs_dir().is_dir());
     }
 

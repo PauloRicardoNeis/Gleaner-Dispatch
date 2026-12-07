@@ -29,7 +29,12 @@ impl CappedLog {
         }
         let file = OpenOptions::new().create(true).append(true).open(path)?;
         let size = file.metadata()?.len();
-        let mut log = CappedLog { path: path.to_owned(), cap: cap.max(1024), file: Some(file), size };
+        let mut log = CappedLog {
+            path: path.to_owned(),
+            cap: cap.max(1024),
+            file: Some(file),
+            size,
+        };
         if log.size >= log.cap {
             log.rotate()?;
         }
@@ -52,7 +57,12 @@ impl CappedLog {
         let bytes = &bytes[..bytes.len().min(self.cap as usize)];
         let file = match &mut self.file {
             Some(file) => file,
-            None => self.file.insert(OpenOptions::new().create(true).append(true).open(&self.path)?),
+            None => self.file.insert(
+                OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&self.path)?,
+            ),
         };
         file.write_all(bytes)?;
         file.flush()?;
@@ -64,7 +74,10 @@ impl CappedLog {
         // Windows cannot rename a file that is open, so close it first.
         self.file = None;
         let renamed = fs::rename(&self.path, Self::previous(&self.path));
-        let file = OpenOptions::new().create(true).append(true).open(&self.path)?;
+        let file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.path)?;
         self.size = file.metadata()?.len();
         self.file = Some(file);
         renamed
@@ -85,8 +98,12 @@ pub fn tail(path: &Path, lines: usize) -> Vec<String> {
 
 fn tail_of(path: &Path, lines: usize) -> Vec<String> {
     const WINDOW: u64 = 64 * 1024;
-    let Ok(mut file) = File::open(path) else { return Vec::new() };
-    let Ok(length) = file.metadata().map(|m| m.len()) else { return Vec::new() };
+    let Ok(mut file) = File::open(path) else {
+        return Vec::new();
+    };
+    let Ok(length) = file.metadata().map(|m| m.len()) else {
+        return Vec::new();
+    };
     let start = length.saturating_sub(WINDOW);
     if file.seek(SeekFrom::Start(start)).is_err() {
         return Vec::new();
@@ -114,7 +131,8 @@ mod tests {
         let path = tmp.path().join("logs").join(BACKEND_LOG);
         let mut log = CappedLog::open(&path, 2048).unwrap();
         for i in 0..1000 {
-            log.write(format!("line {i:04} {}\n", "x".repeat(20)).as_bytes()).unwrap();
+            log.write(format!("line {i:04} {}\n", "x".repeat(20)).as_bytes())
+                .unwrap();
         }
         let current = fs::metadata(&path).unwrap().len();
         let previous = fs::metadata(CappedLog::previous(&path)).unwrap().len();
@@ -125,7 +143,10 @@ mod tests {
         assert!(last[2].starts_with("line 0999"), "{last:?}");
         assert!(last[1].starts_with("line 0998"), "{last:?}");
         // Only the two files.
-        let names: Vec<_> = fs::read_dir(path.parent().unwrap()).unwrap().map(|e| e.unwrap().file_name()).collect();
+        let names: Vec<_> = fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
         assert_eq!(names.len(), 2, "{names:?}");
     }
 
@@ -137,7 +158,10 @@ mod tests {
         let mut log = CappedLog::open(&path, 2048).unwrap();
         log.write(b"fresh\n").unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "fresh\n");
-        assert_eq!(fs::metadata(CappedLog::previous(&path)).unwrap().len(), 5000);
+        assert_eq!(
+            fs::metadata(CappedLog::previous(&path)).unwrap().len(),
+            5000
+        );
     }
 
     #[test]
@@ -156,7 +180,10 @@ mod tests {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(CappedLog::previous(&path), "old 1\nold 2\n").unwrap();
         fs::write(&path, b"new \xff 1\n").unwrap();
-        assert_eq!(tail(&path, 2), vec!["old 2".to_string(), "new \u{fffd} 1".to_string()]);
+        assert_eq!(
+            tail(&path, 2),
+            vec!["old 2".to_string(), "new \u{fffd} 1".to_string()]
+        );
         assert!(tail(&tmp.path().join("missing.log"), 5).is_empty());
     }
 }

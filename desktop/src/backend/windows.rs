@@ -11,11 +11,13 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32,
 };
 use windows_sys::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
-    TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+    SetInformationJobObject, TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows_sys::Win32::System::Threading::{
-    OpenThread, ResumeThread, TerminateProcess, CREATE_NO_WINDOW, CREATE_SUSPENDED, THREAD_SUSPEND_RESUME,
+    OpenThread, ResumeThread, TerminateProcess, CREATE_NO_WINDOW, CREATE_SUSPENDED,
+    THREAD_SUSPEND_RESUME,
 };
 
 /// The job that holds the backend and everything it starts. Closing it kills all of them.
@@ -51,7 +53,9 @@ pub fn spawn(command: &mut Command) -> io::Result<(Child, Group)> {
             TerminateProcess(child.as_raw_handle() as HANDLE, 1);
         }
         let _ = child.wait();
-        return Err(io::Error::other(format!("could not put the backend in a job object: {error}")));
+        return Err(io::Error::other(format!(
+            "could not put the backend in a job object: {error}"
+        )));
     }
     if let Err(error) = resume(child.id()) {
         // SAFETY: closing the job below kills the child; TerminateJobObject makes it immediate.

@@ -90,3 +90,6 @@ tasks.named<ProcessResources>("processResources") {
         into("static")
     }
 }
+
+// The trimmed Java runtime, jar and config the desktop app bundles: see desktop.gradle.kts.
+apply(from = "desktop.gradle.kts")

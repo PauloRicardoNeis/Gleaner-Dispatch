@@ -95,6 +95,9 @@ impl Backend {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        if let Some((name, value)) = utf8_locale_fix(|name| std::env::var(name).ok()) {
+            command.env(name, value);
+        }
         for (name, value) in &spec.extra_env {
             command.env(name, value);
         }
@@ -107,7 +110,13 @@ impl Backend {
         if let Some(err) = child.stderr.take() {
             output.push(copy_lines(err, log, "stderr"));
         }
-        Ok(Backend { child, stdin, group, output, stopped: false })
+        Ok(Backend {
+            child,
+            stdin,
+            group,
+            output,
+            stopped: false,
+        })
     }
 
     pub fn pid(&self) -> u32 {
@@ -176,8 +185,70 @@ impl Drop for Backend {
     }
 }
 
+/// On Linux, Java reads file names in the encoding of the locale. With no UTF-8 locale set (a
+/// bare `LANG=C`, common in services and containers), a home folder such as "/home/joão" cannot
+/// even be opened. In that case the backend gets `LC_CTYPE=C.UTF-8`, which changes only how
+/// characters are read, not the language of messages or the format of dates.
+pub fn utf8_locale_fix(
+    var: impl Fn(&str) -> Option<String>,
+) -> Option<(&'static str, &'static str)> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    // The first of these that is set decides the character encoding.
+    let effective = ["LC_ALL", "LC_CTYPE", "LANG"]
+        .iter()
+        .find_map(|name| var(name).filter(|v| !v.is_empty()));
+    let utf8 = effective.is_some_and(|v| {
+        let v = v.to_ascii_lowercase();
+        v.contains("utf-8") || v.contains("utf8")
+    });
+    if utf8 {
+        None
+    } else if var("LC_ALL").is_some_and(|v| !v.is_empty()) {
+        // LC_ALL overrides LC_CTYPE, so it is the one to change.
+        Some(("LC_ALL", "C.UTF-8"))
+    } else {
+        Some(("LC_CTYPE", "C.UTF-8"))
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::utf8_locale_fix;
+
+    fn with(vars: &[(&str, &str)]) -> Option<(&'static str, &'static str)> {
+        let vars: Vec<(String, String)> = vars
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        utf8_locale_fix(move |name| vars.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()))
+    }
+
+    #[test]
+    fn a_utf8_locale_is_left_alone() {
+        assert_eq!(with(&[("LANG", "pt_BR.UTF-8")]), None);
+        assert_eq!(with(&[("LANG", "C"), ("LC_CTYPE", "en_US.utf8")]), None);
+        assert_eq!(with(&[("LC_ALL", "C.UTF-8"), ("LANG", "C")]), None);
+    }
+
+    #[test]
+    fn no_utf8_locale_gets_one_for_characters_only() {
+        assert_eq!(with(&[]), Some(("LC_CTYPE", "C.UTF-8")));
+        assert_eq!(with(&[("LANG", "C")]), Some(("LC_CTYPE", "C.UTF-8")));
+        assert_eq!(
+            with(&[("LC_ALL", "POSIX"), ("LANG", "en_US.UTF-8")]),
+            Some(("LC_ALL", "C.UTF-8"))
+        );
+    }
+}
+
 /// Copies a stream into the log, line by line, until it ends.
-fn copy_lines(stream: impl Read + Send + 'static, log: Arc<Mutex<CappedLog>>, name: &'static str) -> JoinHandle<()> {
+fn copy_lines(
+    stream: impl Read + Send + 'static,
+    log: Arc<Mutex<CappedLog>>,
+    name: &'static str,
+) -> JoinHandle<()> {
     std::thread::Builder::new()
         .name(format!("backend-{name}"))
         .spawn(move || {

@@ -44,13 +44,24 @@ impl Api {
             .http_status_as_error(false)
             .build()
             .into();
-        Api { base: format!("http://127.0.0.1:{port}"), agent }
+        Api {
+            base: format!("http://127.0.0.1:{port}"),
+            agent,
+        }
     }
 
     pub fn get_text(&self, path: &str) -> Result<String, ApiError> {
-        let mut response = self.agent.get(format!("{}{path}", self.base)).header("X-Gleaner-Client", CLIENT).call()?;
+        let mut response = self
+            .agent
+            .get(format!("{}{path}", self.base))
+            .header("X-Gleaner-Client", CLIENT)
+            .call()?;
         let status = response.status();
-        let body = response.body_mut().with_config().limit(4 * 1024 * 1024).read_to_string()?;
+        let body = response
+            .body_mut()
+            .with_config()
+            .limit(4 * 1024 * 1024)
+            .read_to_string()?;
         if !status.is_success() {
             return Err(ApiError(format!("HTTP {} from {path}", status.as_u16())));
         }
@@ -59,7 +70,8 @@ impl Api {
 
     pub fn get_json(&self, path: &str) -> Result<Value, ApiError> {
         let text = self.get_text(path)?;
-        serde_json::from_str(&text).map_err(|e| ApiError(format!("{path} did not answer JSON: {e}")))
+        serde_json::from_str(&text)
+            .map_err(|e| ApiError(format!("{path} did not answer JSON: {e}")))
     }
 
     pub fn post_json(&self, path: &str, body: &Value) -> Result<Value, ApiError> {
@@ -71,9 +83,14 @@ impl Api {
         let status = response.status();
         let text = response.body_mut().read_to_string()?;
         if !status.is_success() {
-            return Err(ApiError(format!("HTTP {} from {path}: {}", status.as_u16(), text.chars().take(300).collect::<String>())));
+            return Err(ApiError(format!(
+                "HTTP {} from {path}: {}",
+                status.as_u16(),
+                text.chars().take(300).collect::<String>()
+            )));
         }
-        serde_json::from_str(&text).map_err(|e| ApiError(format!("{path} did not answer JSON: {e}")))
+        serde_json::from_str(&text)
+            .map_err(|e| ApiError(format!("{path} did not answer JSON: {e}")))
     }
 
     /// True when "pause everything" is on.
@@ -83,8 +100,16 @@ impl Api {
 
     /// Switches "pause everything" on or off and returns the new state.
     pub fn set_paused(&self, paused: bool) -> Result<bool, ApiError> {
-        let path = if paused { "/api/dispatch/pause" } else { "/api/dispatch/resume" };
-        let body = if paused { serde_json::json!({ "reason": "from the desktop app" }) } else { serde_json::json!({}) };
+        let path = if paused {
+            "/api/dispatch/pause"
+        } else {
+            "/api/dispatch/resume"
+        };
+        let body = if paused {
+            serde_json::json!({ "reason": "from the desktop app" })
+        } else {
+            serde_json::json!({})
+        };
         paused_from(&self.post_json(path, &body)?)
     }
 
@@ -107,7 +132,12 @@ pub fn count_active(runs: &Value) -> usize {
     runs.as_array()
         .map(|list| {
             list.iter()
-                .filter(|run| matches!(run.get("status").and_then(Value::as_str), Some("queued" | "running" | "QUEUED" | "RUNNING")))
+                .filter(|run| {
+                    matches!(
+                        run.get("status").and_then(Value::as_str),
+                        Some("queued" | "running" | "QUEUED" | "RUNNING")
+                    )
+                })
                 .count()
         })
         .unwrap_or(0)

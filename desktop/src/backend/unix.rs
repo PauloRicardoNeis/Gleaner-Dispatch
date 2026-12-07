@@ -21,12 +21,21 @@ pub fn spawn(command: &mut Command) -> io::Result<(Child, Group)> {
             command.pre_exec(move || {
                 // When the thread that started the backend ends (it lives as long as the app),
                 // the kernel sends the backend SIGTERM: a crashed app does not leave it behind.
-                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM as libc::c_ulong, 0, 0, 0) != 0 {
+                if libc::prctl(
+                    libc::PR_SET_PDEATHSIG,
+                    libc::SIGTERM as libc::c_ulong,
+                    0,
+                    0,
+                    0,
+                ) != 0
+                {
                     return Err(io::Error::last_os_error());
                 }
                 // The app may have died between fork and prctl; then nobody would send it.
                 if libc::getppid() as u32 != parent {
-                    return Err(io::Error::other("the app ended while the backend was starting"));
+                    return Err(io::Error::other(
+                        "the app ended while the backend was starting",
+                    ));
                 }
                 Ok(())
             });
@@ -43,7 +52,12 @@ pub fn has_exited(child: &mut Child) -> bool {
     let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
     // SAFETY: waitid writes into `info`, which lives on this stack frame.
     let result = unsafe {
-        libc::waitid(libc::P_PID, child.id() as libc::id_t, &mut info, libc::WEXITED | libc::WNOHANG | libc::WNOWAIT)
+        libc::waitid(
+            libc::P_PID,
+            child.id() as libc::id_t,
+            &mut info,
+            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+        )
     };
     if result != 0 {
         // ECHILD: already collected, so certainly ended.

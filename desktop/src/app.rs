@@ -1,0 +1,475 @@
+//! Puts the pieces together: one backend (supervisor), one window, one tray.
+//!
+//! The page in the window gets no access to the app at all: no Tauri command is exposed and no
+//! capability is granted (tauri.conf.json has an empty list), so neither the dashboard nor the
+//! start-up page can call into the shell. The start-up page's buttons are plain links that the
+//! shell catches before they load (see navigation.rs).
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
+
+use tauri::webview::NewWindowResponse;
+use tauri::{
+    AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent, Wry,
+};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_opener::OpenerExt;
+use tauri_plugin_window_state::StateFlags;
+
+use crate::api::Api;
+use crate::args::Args;
+use crate::home::{self, Home, HomeEnv};
+use crate::navigation::{self, Decision, ShellAction};
+use crate::supervisor::{Config, Phase, Supervisor};
+use crate::tray::{self, Tray};
+use crate::{desktop_log, logfile, port, resources, settings, status_page};
+
+const WINDOW: &str = "main";
+const API_TIMEOUT: Duration = Duration::from_secs(10);
+/// How often the tray asks the backend whether dispatch is paused.
+const PAUSE_POLL: Duration = Duration::from_secs(10);
+/// How long Quit waits for the backend to shut down by itself before forcing it.
+const STOP_GRACE: Duration = Duration::from_secs(25);
+
+/// The shell's state, kept by Tauri.
+struct Shell {
+    home: Home,
+    version: String,
+    supervisor: OnceLock<Supervisor>,
+    tray: OnceLock<Tray<Wry>>,
+    /// Whether dispatch is paused, as last read; None when unknown.
+    paused: Mutex<Option<bool>>,
+    quitting: AtomicBool,
+    /// Makes each load of the start-up page a new address, so it is really reloaded.
+    page_loads: AtomicU64,
+}
+
+impl Shell {
+    fn phase(&self) -> Phase {
+        self.supervisor
+            .get()
+            .map(Supervisor::phase)
+            .unwrap_or(Phase::Starting { port: 0 })
+    }
+
+    fn api(&self) -> Option<Api> {
+        self.phase()
+            .serving_port()
+            .map(|port| Api::new(port, API_TIMEOUT))
+    }
+
+    fn refresh_tray(&self) {
+        if let Some(tray) = self.tray.get() {
+            let paused = *self.paused.lock().unwrap();
+            tray.show(&tray::labels(&self.phase(), paused));
+        }
+    }
+
+    /// The folders of the backend shown now: an attached one's own, otherwise this app's home.
+    fn folders(&self) -> (PathBuf, PathBuf) {
+        if let Phase::Attached { info, .. } = self.phase() {
+            if let (Some(config), Some(data)) = (info.config_dir, info.data_dir) {
+                return (config, data.join("logs"));
+            }
+        }
+        (self.home.config_dir.clone(), self.home.logs_dir())
+    }
+}
+
+pub fn run() {
+    let args = Args::parse(std::env::args_os());
+    let app = tauri::Builder::default()
+        // First, so a second start hands its arguments to this copy and ends before anything else.
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            if Args::parse(argv).quit {
+                request_quit(app.clone());
+            } else {
+                open_window(app);
+            }
+        }))
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                // Size, position and maximised, but not whether it is shown: --hidden decides that.
+                .with_state_flags(StateFlags::all() - StateFlags::VISIBLE)
+                .build(),
+        )
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .register_uri_scheme_protocol(navigation::SCHEME, |context, request| {
+            start_up_page(context.app_handle(), request.uri().path())
+        })
+        .setup(move |app| {
+            setup(app.handle(), args);
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let app = window.app_handle();
+                if !app.state::<Shell>().quitting.load(Ordering::SeqCst) {
+                    // Closing the window keeps the app (and the backend) running in the tray.
+                    api.prevent_close();
+                    let _ = window.hide();
+                    explain_tray_once(app);
+                }
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("the app could not be built");
+
+    app.run(|app, event| match event {
+        // The last window went away without Quit: stay in the tray.
+        RunEvent::ExitRequested {
+            code: None, api, ..
+        } if !app.state::<Shell>().quitting.load(Ordering::SeqCst) => {
+            api.prevent_exit();
+        }
+        // However the app ends, the backend it started ends first.
+        RunEvent::Exit => {
+            if let Some(supervisor) = app.state::<Shell>().supervisor.get() {
+                supervisor.stop(STOP_GRACE + Duration::from_secs(15));
+            }
+        }
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => open_window(app),
+        _ => {}
+    });
+}
+
+fn setup(app: &AppHandle, args: Args) {
+    let version = app.package_info().version.to_string();
+    let app_data = app
+        .path()
+        .local_data_dir()
+        .unwrap_or_else(|_| std::env::temp_dir());
+    let home = home::resolve(&HomeEnv::from_process(), &app_data);
+    let _ = std::fs::create_dir_all(home.logs_dir());
+    desktop_log::init(&home.logs_dir());
+    log::info!(
+        "Gleaner Dispatch desktop {version} starting; home {}",
+        home.root.display()
+    );
+
+    app.manage(Shell {
+        home: home.clone(),
+        version,
+        supervisor: OnceLock::new(),
+        tray: OnceLock::new(),
+        paused: Mutex::new(None),
+        quitting: AtomicBool::new(false),
+        page_loads: AtomicU64::new(0),
+    });
+
+    // Started with --quit and no other copy running: there is nothing to quit.
+    if args.quit {
+        log::info!("--quit, and no other copy is running");
+        app.state::<Shell>().quitting.store(true, Ordering::SeqCst);
+        app.exit(0);
+        return;
+    }
+
+    let bundle = resources::locate(&resources::candidates(
+        std::env::var_os("GLEANER_DESKTOP_RESOURCES").map(PathBuf::from),
+        app.path().resource_dir().ok(),
+    ))
+    .and_then(
+        |bundle| match home::prepare(&home, &bundle.default_config()) {
+            Ok(prepared) => {
+                if !prepared.copied.is_empty() {
+                    log::info!(
+                        "first start: copied the default config to {}",
+                        home.config_dir.display()
+                    );
+                }
+                Ok(bundle)
+            }
+            Err(e) => Err(format!(
+                "The home folder {} could not be set up: {e}",
+                home.root.display()
+            )),
+        },
+    );
+
+    let settings = settings::load_settings(&home.root);
+    let preferred = port::preferred(std::env::var("GLEANER_PORT").ok().as_deref(), settings.port);
+
+    match Tray::build(app, on_tray_menu, open_window) {
+        Ok(tray) => {
+            let _ = app.state::<Shell>().tray.set(tray);
+        }
+        Err(e) => log::error!("the tray icon could not be created: {e}"),
+    }
+    if !args.hidden {
+        open_window(app);
+    }
+
+    let config = Config {
+        home,
+        bundle,
+        preferred_port: preferred,
+        startup_timeout: Duration::from_secs(180),
+        stop_grace: STOP_GRACE,
+    };
+    let handle = app.clone();
+    let supervisor = Supervisor::start(config, move |phase| on_phase(&handle, phase));
+    let _ = app.state::<Shell>().supervisor.set(supervisor);
+    app.state::<Shell>().refresh_tray();
+    start_pause_poll(app.clone());
+}
+
+/// After every change of the backend's phase: show the right page, update the tray.
+fn on_phase(app: &AppHandle, phase: &Phase) {
+    let shell = app.state::<Shell>();
+    if phase.serving_port().is_none() {
+        *shell.paused.lock().unwrap() = None;
+    }
+    shell.refresh_tray();
+    if let Some(window) = app.get_webview_window(WINDOW) {
+        let _ = window.navigate(page_for(&shell, phase));
+    }
+    if phase.serving_port().is_some() {
+        let app = app.clone();
+        std::thread::spawn(move || read_pause_state(&app));
+    }
+}
+
+/// The address the window should show in a phase: the dashboard or the start-up page.
+fn page_for(shell: &Shell, phase: &Phase) -> Url {
+    match phase.serving_port() {
+        Some(port) => navigation::backend_page(port, "/"),
+        None => {
+            let n = shell.page_loads.fetch_add(1, Ordering::SeqCst);
+            navigation::shell_page(&format!("/status?n={n}"))
+        }
+    }
+}
+
+fn open_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(WINDOW) {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+        return;
+    }
+    let shell = app.state::<Shell>();
+    let url = page_for(&shell, &shell.phase());
+    let webview_url =
+        if url.scheme() == navigation::SCHEME || url.host_str() == Some("gleaner.localhost") {
+            WebviewUrl::CustomProtocol(url)
+        } else {
+            WebviewUrl::External(url)
+        };
+    let on_navigate = app.clone();
+    let on_new_window = app.clone();
+    let built = WebviewWindowBuilder::new(app, WINDOW, webview_url)
+        .title("Gleaner Dispatch")
+        .inner_size(1280.0, 820.0)
+        .min_inner_size(720.0, 480.0)
+        .on_navigation(move |url| allow_navigation(&on_navigate, url))
+        .on_new_window(move |url, _features| {
+            // Links that ask for a new window (target="_blank") never get one inside the app.
+            if navigation::decide(&url, None) == Decision::OpenOutside {
+                open_outside(&on_new_window, &url);
+            }
+            NewWindowResponse::Deny
+        })
+        .build();
+    match built {
+        Ok(window) => {
+            let _ = window.set_focus();
+        }
+        Err(e) => log::error!("the window could not be created: {e}"),
+    }
+}
+
+fn allow_navigation(app: &AppHandle, url: &Url) -> bool {
+    let shell = app.state::<Shell>();
+    match navigation::decide(url, shell.phase().serving_port()) {
+        Decision::Allow => true,
+        Decision::Action(ShellAction::Retry) => {
+            if let Some(supervisor) = shell.supervisor.get() {
+                supervisor.retry();
+            }
+            false
+        }
+        Decision::Action(ShellAction::OpenLogFolder) => {
+            open_folder(app, &shell.folders().1);
+            false
+        }
+        Decision::OpenOutside => {
+            open_outside(app, url);
+            false
+        }
+        Decision::Block => {
+            log::warn!("blocked a navigation to {}", url.scheme());
+            false
+        }
+    }
+}
+
+fn open_outside(app: &AppHandle, url: &Url) {
+    if let Err(e) = app.opener().open_url(url.as_str(), None::<&str>) {
+        log::warn!("could not open a link in the browser: {e}");
+    }
+}
+
+fn open_folder(app: &AppHandle, folder: &std::path::Path) {
+    let _ = std::fs::create_dir_all(folder);
+    if let Err(e) = app
+        .opener()
+        .open_path(folder.to_string_lossy(), None::<&str>)
+    {
+        log::warn!("could not open {}: {e}", folder.display());
+    }
+}
+
+/// Serves the start-up page (and nothing else) on the shell's own scheme.
+fn start_up_page(app: &AppHandle, path: &str) -> tauri::http::Response<Vec<u8>> {
+    let builder = tauri::http::Response::builder().header("Cache-Control", "no-store");
+    if path != "/" && path != "/status" {
+        return builder.status(404).body(Vec::new()).unwrap();
+    }
+    let shell = app.state::<Shell>();
+    let log_path = shell.home.logs_dir().join(logfile::BACKEND_LOG);
+    let lines = logfile::tail(&log_path, 40);
+    let html = status_page::render(&status_page::Page {
+        phase: &shell.phase(),
+        log_path: &log_path.to_string_lossy(),
+        log_lines: &lines,
+        version: &shell.version,
+    });
+    builder
+        .header("Content-Type", "text/html; charset=utf-8")
+        .body(html.into_bytes())
+        .unwrap()
+}
+
+fn on_tray_menu(app: &AppHandle, id: &str) {
+    let shell = app.state::<Shell>();
+    match id {
+        tray::ids::OPEN => open_window(app),
+        tray::ids::PAUSE => {
+            let app = app.clone();
+            std::thread::spawn(move || toggle_pause(&app));
+        }
+        tray::ids::LOGS => open_folder(app, &shell.folders().1),
+        tray::ids::CONFIG => open_folder(app, &shell.folders().0),
+        tray::ids::QUIT => request_quit(app.clone()),
+        _ => {}
+    }
+}
+
+fn toggle_pause(app: &AppHandle) {
+    let shell = app.state::<Shell>();
+    let (Some(api), Some(paused)) = (shell.api(), *shell.paused.lock().unwrap()) else {
+        return;
+    };
+    match api.set_paused(!paused) {
+        Ok(now) => *shell.paused.lock().unwrap() = Some(now),
+        Err(e) => {
+            log::warn!("pause or resume failed: {e}");
+            *shell.paused.lock().unwrap() = api.paused().ok();
+        }
+    }
+    shell.refresh_tray();
+}
+
+fn read_pause_state(app: &AppHandle) {
+    let shell = app.state::<Shell>();
+    let paused = shell.api().and_then(|api| api.paused().ok());
+    let changed = {
+        let mut current = shell.paused.lock().unwrap();
+        let changed = *current != paused;
+        *current = paused;
+        changed
+    };
+    if changed {
+        shell.refresh_tray();
+    }
+}
+
+fn start_pause_poll(app: AppHandle) {
+    std::thread::Builder::new()
+        .name("pause-poll".into())
+        .spawn(move || loop {
+            std::thread::sleep(PAUSE_POLL);
+            if app.state::<Shell>().quitting.load(Ordering::SeqCst) {
+                return;
+            }
+            read_pause_state(&app);
+        })
+        .expect("the pause poll thread");
+}
+
+/// Quit: stops the backend this app started (with everything it started) and ends the app. If
+/// a run is in progress, asks first, in the window, because stopping the backend ends the run.
+/// A backend started elsewhere is left running.
+fn request_quit(app: AppHandle) {
+    std::thread::spawn(move || {
+        let shell = app.state::<Shell>();
+        if shell.quitting.load(Ordering::SeqCst) {
+            return;
+        }
+        if let Phase::Running { port } = shell.phase() {
+            let active = Api::new(port, API_TIMEOUT).active_runs().unwrap_or(0);
+            if active > 0 && !confirm_quit(&app, active) {
+                return;
+            }
+        }
+        if shell.quitting.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        log::info!("quitting");
+        if let Some(supervisor) = shell.supervisor.get() {
+            supervisor.stop(STOP_GRACE + Duration::from_secs(15));
+        }
+        app.exit(0);
+    });
+}
+
+fn confirm_quit(app: &AppHandle, active: usize) -> bool {
+    open_window(app);
+    let runs = if active == 1 {
+        "A run is".to_string()
+    } else {
+        format!("{active} runs are")
+    };
+    let mut dialog = app
+        .dialog()
+        .message(format!(
+            "{runs} in progress. Quitting stops the backend, and with it every agent it started: the run ends as \
+             failed (\"interrupted\") and its half-done work stays in its worktree.\n\nQuit anyway?"
+        ))
+        .title("Quit Gleaner Dispatch?")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom("Quit and stop the run".into(), "Keep running".into()));
+    if let Some(window) = app.get_webview_window(WINDOW) {
+        dialog = dialog.parent(&window);
+    }
+    dialog.blocking_show()
+}
+
+/// The first time the window is closed, says that the app keeps running in the tray.
+fn explain_tray_once(app: &AppHandle) {
+    let shell = app.state::<Shell>();
+    let mut state = settings::load_state(&shell.home.root);
+    if state.tray_hint_shown {
+        return;
+    }
+    let shown = app
+        .notification()
+        .builder()
+        .title("Gleaner Dispatch is still running")
+        .body("Closing the window keeps it running in the tray, so it can keep spending leftover quota. Quit it from the tray icon.")
+        .show();
+    if let Err(e) = shown {
+        log::warn!("could not show a notification: {e}");
+    }
+    state.tray_hint_shown = true;
+    if let Err(e) = settings::save_state(&shell.home.root, &state) {
+        log::warn!("could not save {}: {e}", settings::STATE_FILE);
+    }
+}

@@ -47,14 +47,18 @@ pub fn identify(body: &str) -> Option<GleanerInfo> {
     let json: Value = serde_json::from_str(body).ok()?;
     let object = json.as_object()?;
     let says_so = object.get("app").and_then(Value::as_str) == Some("gleaner-dispatch");
-    let old_shape = object.get("plans").map(Value::is_array) == Some(true) && object.contains_key("lastTickAt");
+    let old_shape =
+        object.get("plans").map(Value::is_array) == Some(true) && object.contains_key("lastTickAt");
     if !says_so && !old_shape {
         return None;
     }
     let text = |key: &str| object.get(key).and_then(Value::as_str).map(str::to_owned);
     Some(GleanerInfo {
         version: text("version"),
-        pid: object.get("pid").and_then(Value::as_u64).and_then(|p| u32::try_from(p).ok()),
+        pid: object
+            .get("pid")
+            .and_then(Value::as_u64)
+            .and_then(|p| u32::try_from(p).ok()),
         config_dir: text("configDir").map(PathBuf::from),
         data_dir: text("dataDir").map(PathBuf::from),
     })
@@ -82,7 +86,9 @@ pub fn probe(port: u16, timeout: Duration) -> Occupant {
             Some(info) => Occupant::Gleaner(info),
             None => Occupant::Other("it answers /api/status, but not as Gleaner Dispatch".into()),
         },
-        Err(e) => Occupant::Other(format!("it does not answer /api/status as Gleaner Dispatch ({e})")),
+        Err(e) => Occupant::Other(format!(
+            "it does not answer /api/status as Gleaner Dispatch ({e})"
+        )),
     }
 }
 
@@ -99,12 +105,16 @@ mod tests {
         .unwrap();
         assert_eq!(info.version.as_deref(), Some("0.1.0"));
         assert_eq!(info.pid, Some(4242));
-        assert_eq!(info.config_dir, Some(PathBuf::from("C:\\Users\\João\\Gleaner Dispatch\\config")));
+        assert_eq!(
+            info.config_dir,
+            Some(PathBuf::from("C:\\Users\\João\\Gleaner Dispatch\\config"))
+        );
     }
 
     #[test]
     fn an_older_gleaner_is_known_by_its_shape() {
-        let info = identify(r#"{"lastTickAt":"2026-12-01T10:00:00Z","plans":[{"plan":{}}]}"#).unwrap();
+        let info =
+            identify(r#"{"lastTickAt":"2026-12-01T10:00:00Z","plans":[{"plan":{}}]}"#).unwrap();
         assert_eq!(info, GleanerInfo::default());
     }
 
@@ -125,7 +135,10 @@ mod tests {
 
     #[test]
     fn only_a_matching_process_id_makes_a_gleaner_ours() {
-        let with_pid = GleanerInfo { pid: Some(10), ..Default::default() };
+        let with_pid = GleanerInfo {
+            pid: Some(10),
+            ..Default::default()
+        };
         assert_eq!(owner(&with_pid, Some(10)), Owner::Ours);
         assert_eq!(owner(&with_pid, Some(11)), Owner::Someone);
         assert_eq!(owner(&with_pid, None), Owner::Someone);
@@ -146,7 +159,9 @@ mod tests {
             use std::io::{Read, Write};
             for _ in 0..connections {
                 let (mut stream, _) = listener.accept().unwrap();
-                stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
                 let mut buffer = [0u8; 2048];
                 if stream.read(&mut buffer).unwrap_or(0) == 0 {
                     continue; // the probe's "is the port open" connection
@@ -172,9 +187,18 @@ mod tests {
 
     #[test]
     fn probing_a_port_with_a_gleaner_finds_it() {
-        let (port, server) = serve(r#"{"app":"gleaner-dispatch","pid":77,"lastTickAt":null,"plans":[]}"#, 2);
+        let (port, server) = serve(
+            r#"{"app":"gleaner-dispatch","pid":77,"lastTickAt":null,"plans":[]}"#,
+            2,
+        );
         let occupant = probe(port, Duration::from_secs(3));
         server.join().unwrap();
-        assert_eq!(occupant, Occupant::Gleaner(GleanerInfo { pid: Some(77), ..Default::default() }));
+        assert_eq!(
+            occupant,
+            Occupant::Gleaner(GleanerInfo {
+                pid: Some(77),
+                ..Default::default()
+            })
+        );
     }
 }

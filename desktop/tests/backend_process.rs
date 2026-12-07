@@ -36,6 +36,8 @@ fn main() {
 
 // ---- the fakes ------------------------------------------------------------------------------
 
+// The stubborn fake never collects its agent on purpose: it is killed before it could.
+#[allow(clippy::zombie_processes)]
 fn fake_backend(polite: bool) {
     let report = PathBuf::from(std::env::var_os("FAKE_REPORT").expect("FAKE_REPORT"));
     // The polite fake leaves SIGTERM alone too, so the tests see the standard-input path
@@ -98,7 +100,9 @@ fn write_atomically(path: &Path, text: &str) {
 // ---- helpers --------------------------------------------------------------------------------
 
 fn start(folder: &Path, role: &str) -> Backend {
-    let log = Arc::new(Mutex::new(CappedLog::open(&folder.join("logs").join("backend.log"), 1 << 20).unwrap()));
+    let log = Arc::new(Mutex::new(
+        CappedLog::open(&folder.join("logs").join("backend.log"), 1 << 20).unwrap(),
+    ));
     let spec = LaunchSpec {
         java: std::env::current_exe().unwrap(),
         jar: folder.join("not a real jar.jar"),
@@ -126,7 +130,11 @@ fn wait_for_file(path: &Path) -> String {
         if let Ok(text) = fs::read_to_string(path) {
             return text;
         }
-        assert!(Instant::now() < deadline, "{} never appeared", path.display());
+        assert!(
+            Instant::now() < deadline,
+            "{} never appeared",
+            path.display()
+        );
         std::thread::sleep(Duration::from_millis(50));
     }
 }
@@ -134,7 +142,10 @@ fn wait_for_file(path: &Path) -> String {
 fn wait_until_gone(pid: u32, what: &str) {
     let deadline = Instant::now() + Duration::from_secs(20);
     while alive(pid) {
-        assert!(Instant::now() < deadline, "{what} (process {pid}) is still running");
+        assert!(
+            Instant::now() < deadline,
+            "{what} (process {pid}) is still running"
+        );
         std::thread::sleep(Duration::from_millis(100));
     }
 }
@@ -143,7 +154,12 @@ fn wait_until_gone(pid: u32, what: &str) {
 fn alive(pid: u32) -> bool {
     // A zombie has ended; it only waits for its parent to collect it.
     match fs::read_to_string(format!("/proc/{pid}/stat")) {
-        Ok(stat) => !stat.rsplit(')').next().unwrap_or("").trim_start().starts_with('Z'),
+        Ok(stat) => !stat
+            .rsplit(')')
+            .next()
+            .unwrap_or("")
+            .trim_start()
+            .starts_with('Z'),
         Err(_) => false,
     }
 }
@@ -151,7 +167,10 @@ fn alive(pid: u32) -> bool {
 #[cfg(all(unix, not(target_os = "linux")))]
 fn alive(pid: u32) -> bool {
     // ps shows a zombie as state Z; anything else listed is alive.
-    let out = Command::new("ps").args(["-o", "stat=", "-p", &pid.to_string()]).output().unwrap();
+    let out = Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .unwrap();
     let state = String::from_utf8_lossy(&out.stdout);
     let state = state.trim();
     !state.is_empty() && !state.starts_with('Z')
@@ -160,7 +179,9 @@ fn alive(pid: u32) -> bool {
 #[cfg(windows)]
 fn alive(pid: u32) -> bool {
     use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
-    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
     // SAFETY: plain calls; the handle is closed.
     unsafe {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
@@ -183,7 +204,10 @@ fn kill_hard(child: &mut std::process::Child) {
 // ---- the tests ------------------------------------------------------------------------------
 
 fn a_polite_backend_stops_gently_and_takes_its_agent_along() {
-    let tmp = tempfile::Builder::new().prefix("Pasta com espaços e acentuação ").tempdir().unwrap();
+    let tmp = tempfile::Builder::new()
+        .prefix("Pasta com espaços e acentuação ")
+        .tempdir()
+        .unwrap();
     let mut backend = start(tmp.path(), "polite");
     let (pid, agent) = pids(tmp.path());
     assert_eq!(pid, backend.pid());
@@ -194,7 +218,10 @@ fn a_polite_backend_stops_gently_and_takes_its_agent_along() {
     wait_until_gone(pid, "the backend");
     wait_until_gone(agent, "its agent");
     let log = fs::read_to_string(tmp.path().join("logs").join("backend.log")).unwrap();
-    assert!(log.contains("fake backend ready: ação, café, 日本"), "{log}");
+    assert!(
+        log.contains("fake backend ready: ação, café, 日本"),
+        "{log}"
+    );
     assert!(log.contains("fake backend stopping"), "{log}");
     assert_eq!(backend.stop(Duration::from_secs(1)), Stopped::AlreadyGone);
 }
@@ -267,10 +294,22 @@ fn when_the_app_is_killed_the_backend_and_its_agent_end_too() {
 
 fn run_tests() {
     let tests: &[(&str, fn())] = &[
-        ("a_polite_backend_stops_gently_and_takes_its_agent_along", a_polite_backend_stops_gently_and_takes_its_agent_along),
-        ("a_stubborn_backend_is_stopped_by_force_with_everything_it_started", a_stubborn_backend_is_stopped_by_force_with_everything_it_started),
-        ("a_backend_that_already_ended_is_reported_so", a_backend_that_already_ended_is_reported_so),
-        ("when_the_app_is_killed_the_backend_and_its_agent_end_too", when_the_app_is_killed_the_backend_and_its_agent_end_too),
+        (
+            "a_polite_backend_stops_gently_and_takes_its_agent_along",
+            a_polite_backend_stops_gently_and_takes_its_agent_along,
+        ),
+        (
+            "a_stubborn_backend_is_stopped_by_force_with_everything_it_started",
+            a_stubborn_backend_is_stopped_by_force_with_everything_it_started,
+        ),
+        (
+            "a_backend_that_already_ended_is_reported_so",
+            a_backend_that_already_ended_is_reported_so,
+        ),
+        (
+            "when_the_app_is_killed_the_backend_and_its_agent_end_too",
+            when_the_app_is_killed_the_backend_and_its_agent_end_too,
+        ),
     ];
     let filter = std::env::args().skip(1).find(|a| !a.starts_with('-'));
     let mut failed = 0;
@@ -280,7 +319,10 @@ fn run_tests() {
         }
         let started = Instant::now();
         match std::panic::catch_unwind(test) {
-            Ok(()) => println!("test {name} ... ok ({:.1}s)", started.elapsed().as_secs_f32()),
+            Ok(()) => println!(
+                "test {name} ... ok ({:.1}s)",
+                started.elapsed().as_secs_f32()
+            ),
             Err(_) => {
                 println!("test {name} ... FAILED");
                 failed += 1;
