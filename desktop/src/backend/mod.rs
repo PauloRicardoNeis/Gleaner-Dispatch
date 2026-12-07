@@ -1,0 +1,199 @@
+//! The backend as a child process: starting it, sending its output to the log, and stopping it
+//! together with everything it started.
+//!
+//! Everything the backend starts (coding agents, their shells and build tools) is held in one
+//! container that belongs to this app alone, so stopping it can never reach a process that is
+//! not ours:
+//!
+//! - On Linux and macOS, a process group of its own. The backend is its leader, so the group's
+//!   id is the backend's process id. That id stays reserved until this app collects the
+//!   backend's exit status, which it does only after the last signal to the group.
+//! - On Windows, a job object. The backend is created suspended, put in the job, and only then
+//!   let run, so nothing it starts can slip out. The job is set to kill everything in it when
+//!   its last handle closes, and this app holds that handle: if the app crashes or is killed,
+//!   Windows closes the handle and the backend goes with it.
+//!
+//! The app also keeps a pipe to the backend's standard input open, and starts the backend with
+//! `GLEANER_EXIT_WHEN_STDIN_CLOSES=true`. When the app goes away for any reason the pipe closes
+//! and the backend shuts down the normal way, stopping its agents first. That covers macOS,
+//! where nothing else would notice a crashed parent. On Linux the backend is also asked to stop
+//! (SIGTERM) by the kernel when the app dies.
+//!
+//! Stopping is gentle first: close the pipe, so the backend shuts down by itself, and wait. Then
+//! by force: on Unix SIGTERM and then SIGKILL to the whole group, on Windows ending the job.
+
+#[cfg(unix)]
+mod unix;
+#[cfg(unix)]
+use unix as platform;
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use self::windows as platform;
+
+use std::ffi::OsString;
+use std::io::{self, BufRead, BufReader, Read};
+use std::path::PathBuf;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use crate::logfile::CappedLog;
+
+/// Everything needed to start the backend.
+#[derive(Debug, Clone)]
+pub struct LaunchSpec {
+    /// The `java` program (on Windows `java.exe`) of the bundled runtime.
+    pub java: PathBuf,
+    /// The backend's jar.
+    pub jar: PathBuf,
+    /// Becomes `GLEANER_HOME`, and the backend's working folder.
+    pub home: PathBuf,
+    /// Becomes `GLEANER_PORT`.
+    pub port: u16,
+    /// Where the backend's output goes.
+    pub log: PathBuf,
+    /// More environment variables for the backend (tests switch the usage collectors off this way).
+    pub extra_env: Vec<(OsString, OsString)>,
+}
+
+/// How a stop went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stopped {
+    /// It shut down by itself after its standard input was closed.
+    Gently,
+    /// It had to be ended by force.
+    Forced,
+    /// It had already ended before the stop.
+    AlreadyGone,
+}
+
+/// A running backend that this app started.
+pub struct Backend {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    group: platform::Group,
+    output: Vec<JoinHandle<()>>,
+    stopped: bool,
+}
+
+impl Backend {
+    /// Starts the backend. Its output (standard output and error) is appended to the log.
+    pub fn start(spec: &LaunchSpec, log: Arc<Mutex<CappedLog>>) -> io::Result<Backend> {
+        let mut command = Command::new(&spec.java);
+        command
+            // The log is UTF-8 whatever the system's console code page is.
+            .arg("-Dstdout.encoding=UTF-8")
+            .arg("-Dstderr.encoding=UTF-8")
+            .arg("-jar")
+            .arg(&spec.jar)
+            .current_dir(&spec.home)
+            .env("GLEANER_HOME", &spec.home)
+            .env("GLEANER_PORT", spec.port.to_string())
+            .env("GLEANER_EXIT_WHEN_STDIN_CLOSES", "true")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        for (name, value) in &spec.extra_env {
+            command.env(name, value);
+        }
+        let (mut child, group) = platform::spawn(&mut command)?;
+        let stdin = child.stdin.take();
+        let mut output = Vec::new();
+        if let Some(out) = child.stdout.take() {
+            output.push(copy_lines(out, log.clone(), "stdout"));
+        }
+        if let Some(err) = child.stderr.take() {
+            output.push(copy_lines(err, log, "stderr"));
+        }
+        Ok(Backend { child, stdin, group, output, stopped: false })
+    }
+
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
+
+    /// True once the backend's own process has ended.
+    pub fn has_exited(&mut self) -> bool {
+        platform::has_exited(&mut self.child)
+    }
+
+    /// Stops the backend and everything it started: gently, waiting up to `grace`, then by force.
+    /// Returns once nothing of it is left. Safe to call more than once.
+    pub fn stop(&mut self, grace: Duration) -> Stopped {
+        if self.stopped {
+            return Stopped::AlreadyGone;
+        }
+        let result = if self.has_exited() {
+            Stopped::AlreadyGone
+        } else {
+            // Closing standard input asks the backend to shut down by itself (see StdinWatch).
+            self.stdin = None;
+            if self.wait_for_exit(grace) {
+                Stopped::Gently
+            } else {
+                platform::terminate(&mut self.child, &self.group);
+                if !self.wait_for_exit(Duration::from_secs(5)) {
+                    log::warn!("the backend did not end after a request to stop; killing it");
+                }
+                Stopped::Forced
+            }
+        };
+        // Whatever the backend left behind in its group or job goes too. Only now is the
+        // backend's exit status collected, which frees its process id.
+        platform::kill_all(&mut self.child, &self.group);
+        let _ = self.child.wait();
+        for handle in self.output.drain(..) {
+            let _ = handle.join();
+        }
+        self.stopped = true;
+        result
+    }
+
+    fn wait_for_exit(&mut self, limit: Duration) -> bool {
+        let deadline = Instant::now() + limit;
+        loop {
+            if self.has_exited() {
+                return true;
+            }
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+impl Drop for Backend {
+    /// Never leave a backend behind, even when the app ends without a proper stop.
+    fn drop(&mut self) {
+        if !self.stopped {
+            self.stdin = None;
+            platform::kill_all(&mut self.child, &self.group);
+            let _ = self.child.wait();
+        }
+    }
+}
+
+/// Copies a stream into the log, line by line, until it ends.
+fn copy_lines(stream: impl Read + Send + 'static, log: Arc<Mutex<CappedLog>>, name: &'static str) -> JoinHandle<()> {
+    std::thread::Builder::new()
+        .name(format!("backend-{name}"))
+        .spawn(move || {
+            let mut reader = BufReader::new(stream);
+            let mut line = Vec::new();
+            loop {
+                line.clear();
+                match reader.read_until(b'\n', &mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        if let Ok(mut log) = log.lock() {
+                            let _ = log.write(&line);
+                        }
+                    }
+                }
+            }
+        })
+        .expect("a thread for the backend's output")
+}

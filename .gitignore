@@ -18,3 +18,10 @@ data/
 # OS
 .DS_Store
 Thumbs.db
+
+# Desktop app: Rust build output, and the runtime, jar and config copied in by
+# `./gradlew desktopResources` (see docs/desktop.md)
+desktop/target/
+desktop/resources/
+desktop/node_modules/
+desktop/gen/
