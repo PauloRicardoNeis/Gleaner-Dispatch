@@ -2,7 +2,9 @@
 //!
 //! The rule: use the preferred port (8080, or `GLEANER_PORT`, or the one in the shell's
 //! settings). If a Gleaner Dispatch already answers there, attach to it instead of starting a
-//! second one. If some other program has the port, pick a free one.
+//! second one. If some other program has the port, pick a free one. If whatever has the port
+//! does not say what it is, start nothing: it may be a Gleaner Dispatch that is busy, and a
+//! second backend on the same home folder would dispatch the same tasks twice.
 
 use std::io;
 use std::net::{Ipv4Addr, TcpListener};
@@ -19,6 +21,8 @@ pub enum Plan {
     Start { port: u16 },
     /// Show the Gleaner Dispatch that already runs on this port, and never stop it.
     Attach { port: u16, info: GleanerInfo },
+    /// Start nothing and attach to nothing: who has the port could not be found out.
+    Refuse { why: String },
 }
 
 /// The preferred port: `GLEANER_PORT` if it is a valid port number, else the settings' one, else 8080.
@@ -31,7 +35,7 @@ pub fn preferred(env_port: Option<&str>, settings_port: Option<u16>) -> u16 {
 }
 
 /// Decides from who is on the preferred port. `find_free` is asked only when another program
-/// has the port.
+/// is known to have the port.
 pub fn plan(
     preferred: u16,
     occupant: Occupant,
@@ -44,6 +48,7 @@ pub fn plan(
             info,
         }),
         Occupant::Other(_) => Ok(Plan::Start { port: find_free()? }),
+        Occupant::Unanswered(why) => Ok(Plan::Refuse { why }),
     }
 }
 
@@ -100,6 +105,21 @@ mod tests {
         assert_eq!(
             plan(8080, Occupant::Other("nginx".into()), || Ok(51234)).unwrap(),
             Plan::Start { port: 51234 }
+        );
+    }
+
+    #[test]
+    fn a_program_that_does_not_say_what_it_is_means_nothing_is_started() {
+        assert_eq!(
+            plan(
+                8080,
+                Occupant::Unanswered("no answer in time".into()),
+                never
+            )
+            .unwrap(),
+            Plan::Refuse {
+                why: "no answer in time".into()
+            }
         );
     }
 

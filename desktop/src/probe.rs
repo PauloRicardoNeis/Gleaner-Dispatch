@@ -1,4 +1,10 @@
-//! Who is on a port: nobody, a Gleaner Dispatch, or some other program.
+//! Who is on a port: nobody, a Gleaner Dispatch, some other program, or a program that does
+//! not say.
+//!
+//! The last two are kept apart on purpose. "Another program" needs proof: an answer that is
+//! not a Gleaner Dispatch's. A program that accepts the connection and then says nothing in
+//! time may be a Gleaner Dispatch that is busy or still starting, and treating it as another
+//! program would start a second backend next to it.
 //!
 //! A Gleaner Dispatch is recognised by its answer to `GET /api/status`: since this version it
 //! says `"app": "gleaner-dispatch"` together with its process id and folders. Older builds,
@@ -11,6 +17,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use serde_json::Value;
+
+use crate::api::{Api, Reply};
 
 /// What [`identify`] learned about a Gleaner Dispatch from its status answer.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -29,8 +37,11 @@ pub enum Occupant {
     Free,
     /// A Gleaner Dispatch answers there.
     Gleaner(GleanerInfo),
-    /// Something listens there, but it is not a Gleaner Dispatch (or it did not answer in time).
+    /// Another program listens there: it answered, and not as a Gleaner Dispatch.
     Other(String),
+    /// Something listens there but has not said what it is: no answer in time, a broken
+    /// connection, or a server error. It may be a Gleaner Dispatch.
+    Unanswered(String),
 }
 
 /// Who a Gleaner Dispatch belongs to, from the shell's point of view.
@@ -73,7 +84,26 @@ pub fn owner(info: &GleanerInfo, our_child: Option<u32>) -> Owner {
     }
 }
 
-/// Looks at one port of this computer (127.0.0.1) and says who is there.
+/// Decides who is there from how `GET /api/status` ended.
+pub fn classify(reply: Reply) -> Occupant {
+    match reply {
+        Reply::Answered { status, body } if (200..300).contains(&status) => match identify(&body) {
+            Some(info) => Occupant::Gleaner(info),
+            None => Occupant::Other("it answers /api/status, but not as Gleaner Dispatch".into()),
+        },
+        // A Gleaner Dispatch in trouble (its database busy, say) answers like this too.
+        Reply::Answered { status, .. } if status >= 500 => {
+            Occupant::Unanswered(format!("it answers /api/status with HTTP {status}"))
+        }
+        Reply::Answered { status, .. } => {
+            Occupant::Other(format!("it answers /api/status with HTTP {status}"))
+        }
+        Reply::NotHttp(why) => Occupant::Other(format!("it is not a web server ({why})")),
+        Reply::Silent(why) => Occupant::Unanswered(format!("no answer to /api/status ({why})")),
+    }
+}
+
+/// Looks once at one port of this computer (127.0.0.1) and says who is there.
 pub fn probe(port: u16, timeout: Duration) -> Occupant {
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     match TcpStream::connect_timeout(&address, timeout) {
@@ -81,18 +111,29 @@ pub fn probe(port: u16, timeout: Duration) -> Occupant {
         // Windows retries a refused connection for about two seconds, so a free port can look
         // like one that does not answer. If the port can be taken, nobody listens on it.
         Err(_) if TcpListener::bind(address).is_ok() => return Occupant::Free,
-        Err(e) => return Occupant::Other(format!("could not connect: {e}")),
+        Err(e) => return Occupant::Unanswered(format!("could not connect: {e}")),
         Ok(_) => {}
     }
-    match crate::api::Api::new(port, timeout).get_text("/api/status") {
-        Ok(body) => match identify(&body) {
-            Some(info) => Occupant::Gleaner(info),
-            None => Occupant::Other("it answers /api/status, but not as Gleaner Dispatch".into()),
-        },
-        Err(e) => Occupant::Other(format!(
-            "it does not answer /api/status as Gleaner Dispatch ({e})"
-        )),
+    classify(Api::new(port, timeout).ask("/api/status"))
+}
+
+/// Looks up to `tries` times, as long as the answer is [`Occupant::Unanswered`], with `pause`
+/// between the looks. A busy Gleaner Dispatch gets the time to say who it is.
+pub fn probe_patiently(port: u16, timeout: Duration, tries: u32, pause: Duration) -> Occupant {
+    settle(tries, || probe(port, timeout), || std::thread::sleep(pause))
+}
+
+/// The retry rule of [`probe_patiently`], apart from the network and the clock.
+pub fn settle(tries: u32, mut look: impl FnMut() -> Occupant, mut pause: impl FnMut()) -> Occupant {
+    let mut occupant = look();
+    for _ in 1..tries {
+        if !matches!(occupant, Occupant::Unanswered(_)) {
+            break;
+        }
+        pause();
+        occupant = look();
     }
+    occupant
 }
 
 #[cfg(test)]
@@ -154,6 +195,93 @@ mod tests {
         assert_eq!(probe(port, Duration::from_secs(2)), Occupant::Free);
         // Even with a timeout far too short for Windows to give up on the connection.
         assert_eq!(probe(port, Duration::from_millis(50)), Occupant::Free);
+    }
+
+    fn answered(status: u16, body: &str) -> Reply {
+        Reply::Answered {
+            status,
+            body: body.into(),
+        }
+    }
+
+    #[test]
+    fn only_a_real_answer_proves_another_program() {
+        let gleaner = r#"{"app":"gleaner-dispatch","pid":7,"lastTickAt":null,"plans":[]}"#;
+        assert!(matches!(
+            classify(answered(200, gleaner)),
+            Occupant::Gleaner(GleanerInfo { pid: Some(7), .. })
+        ));
+        // Proof of another program: an answer that is not ours, or no web server at all.
+        for reply in [
+            answered(200, r#"{"status":"UP"}"#),
+            answered(200, "<html>It works!</html>"),
+            answered(404, ""),
+            answered(401, gleaner),
+            Reply::NotHttp("protocol: invalid status line".into()),
+        ] {
+            let occupant = classify(reply.clone());
+            assert!(matches!(occupant, Occupant::Other(_)), "{reply:?}");
+        }
+        // No proof either way: it may be a Gleaner Dispatch that is busy.
+        for reply in [
+            Reply::Silent("timeout: global".into()),
+            Reply::Silent("io: connection reset".into()),
+            answered(500, ""),
+            answered(503, "starting"),
+        ] {
+            let occupant = classify(reply.clone());
+            assert!(matches!(occupant, Occupant::Unanswered(_)), "{reply:?}");
+        }
+    }
+
+    #[test]
+    fn an_unclear_answer_is_asked_for_again_and_a_clear_one_is_not() {
+        let looks = |answers: Vec<Occupant>, tries: u32| {
+            let mut answers = answers.into_iter();
+            let mut pauses = 0;
+            let occupant = settle(tries, || answers.next().unwrap(), || pauses += 1);
+            (occupant, pauses, answers.count())
+        };
+        let unanswered = || Occupant::Unanswered("slow".into());
+        let gleaner = || Occupant::Gleaner(GleanerInfo::default());
+
+        // Clear at once: one look.
+        assert_eq!(
+            looks(vec![Occupant::Free, gleaner()], 4),
+            (Occupant::Free, 0, 1)
+        );
+        assert_eq!(
+            looks(vec![Occupant::Other("nginx".into())], 4),
+            (Occupant::Other("nginx".into()), 0, 0)
+        );
+        // Slow, then it answers.
+        assert_eq!(
+            looks(
+                vec![unanswered(), unanswered(), gleaner(), Occupant::Free],
+                4
+            ),
+            (gleaner(), 2, 1)
+        );
+        // Never answers: it stays unclear, after exactly `tries` looks.
+        assert_eq!(
+            looks(vec![unanswered(), unanswered(), unanswered(), gleaner()], 3),
+            (unanswered(), 2, 1)
+        );
+    }
+
+    #[test]
+    fn a_program_that_accepts_but_never_answers_is_not_taken_for_another_program() {
+        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            // Hold both of the probe's connections open without a word, like a busy backend.
+            let held: Vec<_> = (0..2).map(|_| listener.accept().unwrap().0).collect();
+            std::thread::sleep(Duration::from_millis(1500));
+            drop(held);
+        });
+        let occupant = probe(port, Duration::from_millis(500));
+        server.join().unwrap();
+        assert!(matches!(occupant, Occupant::Unanswered(_)), "{occupant:?}");
     }
 
     /// A tiny HTTP server that answers every request with `body`, on a port of its own.

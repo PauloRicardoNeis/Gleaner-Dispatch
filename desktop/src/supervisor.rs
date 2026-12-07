@@ -78,6 +78,12 @@ pub struct Supervisor {
 const TICK: Duration = Duration::from_millis(500);
 const ATTACHED_CHECK: Duration = Duration::from_secs(5);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+/// Before deciding to start a backend, a port that does not say who has it is asked this often
+/// (about 25 seconds in all): a Gleaner Dispatch that is busy must not get a second one beside it.
+const PROBE_TRIES: u32 = 5;
+const PROBE_PAUSE: Duration = Duration::from_secs(2);
+/// An attached backend may fail to answer this many checks in a row before it counts as gone.
+const ATTACHED_MISSES: u32 = 3;
 
 impl Supervisor {
     /// Starts the supervisor thread, which at once starts or attaches to a backend.
@@ -93,6 +99,7 @@ impl Supervisor {
             phase: phase.clone(),
             on_change: Box::new(on_change),
             backend: None,
+            attached_misses: 0,
         };
         std::thread::Builder::new()
             .name("backend-supervisor".into())
@@ -129,6 +136,8 @@ struct Worker {
     phase: Arc<Mutex<Phase>>,
     on_change: Box<dyn Fn(&Phase) + Send>,
     backend: Option<(Backend, Instant)>,
+    /// Checks in a row that an attached backend did not answer.
+    attached_misses: u32,
 }
 
 impl Worker {
@@ -201,13 +210,13 @@ impl Worker {
         };
         let preferred = self.config.preferred_port;
         self.set(Phase::Starting { port: preferred });
-        let occupant = probe::probe(preferred, PROBE_TIMEOUT);
+        let occupant = probe::probe_patiently(preferred, PROBE_TIMEOUT, PROBE_TRIES, PROBE_PAUSE);
         let plan = match port::plan(preferred, occupant.clone(), port::free_port) {
             Ok(plan) => plan,
             Err(e) => return self.fail(format!("No free port was found on this computer: {e}")),
         };
         match plan {
-            Plan::Attach { port, info } => self.set(Phase::Attached { port, info }),
+            Plan::Attach { port, info } => self.attach(port, info),
             Plan::Start { port } => {
                 if let Occupant::Other(what) = occupant {
                     log::info!(
@@ -216,7 +225,18 @@ impl Worker {
                 }
                 self.launch(&bundle, port);
             }
+            Plan::Refuse { why } => {
+                log::warn!(
+                    "port {preferred} is taken by a program that does not say what it is: {why}"
+                );
+                self.fail(refusal(preferred, &why));
+            }
         }
+    }
+
+    fn attach(&mut self, port: u16, info: GleanerInfo) {
+        self.attached_misses = 0;
+        self.set(Phase::Attached { port, info });
     }
 
     fn launch(&mut self, bundle: &Bundle, port: u16) {
@@ -309,16 +329,19 @@ impl Worker {
     fn after_exit(&mut self, port: u16, reason: &str) {
         self.stop_backend();
         match probe::probe(port, PROBE_TIMEOUT) {
-            Occupant::Gleaner(info) => self.set(Phase::Attached { port, info }),
+            Occupant::Gleaner(info) => self.attach(port, info),
             _ => self.fail(format!("{reason} The end of its log is below.")),
         }
     }
 
     fn check_attached(&mut self, port: u16) {
-        if !matches!(probe::probe(port, PROBE_TIMEOUT), Occupant::Gleaner(_)) {
-            self.fail(format!(
+        match attached_check(probe::probe(port, PROBE_TIMEOUT), self.attached_misses) {
+            // The same port may by now be another Gleaner Dispatch (restarted, say): show that one.
+            Attached::Still(info) => self.attach(port, info),
+            Attached::Missed(misses) => self.attached_misses = misses,
+            Attached::Gone => self.fail(format!(
                 "The Gleaner Dispatch on port {port}, which was started outside this app, stopped answering."
-            ));
+            )),
         }
     }
 
@@ -338,9 +361,75 @@ impl Worker {
     }
 }
 
+/// What one check of an attached backend means.
+#[derive(Debug, PartialEq, Eq)]
+enum Attached {
+    /// It answers; this is what it says about itself now.
+    Still(GleanerInfo),
+    /// It did not answer this time, for the given number of times in a row; it may be busy.
+    Missed(u32),
+    /// It is gone, or the port now belongs to another program.
+    Gone,
+}
+
+fn attached_check(occupant: Occupant, misses_so_far: u32) -> Attached {
+    match occupant {
+        Occupant::Gleaner(info) => Attached::Still(info),
+        Occupant::Unanswered(_) if misses_so_far + 1 < ATTACHED_MISSES => {
+            Attached::Missed(misses_so_far + 1)
+        }
+        _ => Attached::Gone,
+    }
+}
+
+/// What the owner is told when nothing is started because the port's program does not say what
+/// it is.
+fn refusal(port: u16, why: &str) -> String {
+    format!(
+        "A program has port {port} but does not say what it is ({why}). It may be a Gleaner \
+         Dispatch that is busy or still starting, so a second one was not started next to it. \
+         Try again in a moment. If another program uses port {port}, give this app another one: \
+         \"port\" in desktop-settings.json, or GLEANER_PORT."
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_attached_backend_that_is_slow_is_not_given_up_at_once() {
+        let slow = || Occupant::Unanswered("no answer in time".into());
+        assert_eq!(attached_check(slow(), 0), Attached::Missed(1));
+        assert_eq!(attached_check(slow(), 1), Attached::Missed(2));
+        assert_eq!(attached_check(slow(), 2), Attached::Gone);
+        let info = GleanerInfo {
+            pid: Some(9),
+            ..Default::default()
+        };
+        assert_eq!(
+            attached_check(Occupant::Gleaner(info.clone()), 2),
+            Attached::Still(info)
+        );
+        assert_eq!(attached_check(Occupant::Free, 0), Attached::Gone);
+        assert_eq!(
+            attached_check(Occupant::Other("nginx".into()), 0),
+            Attached::Gone
+        );
+    }
+
+    #[test]
+    fn the_refusal_names_the_port_the_reason_and_the_way_out() {
+        let text = refusal(8080, "no answer to /api/status (timeout)");
+        assert!(
+            text.contains("port 8080") && text.contains("timeout"),
+            "{text}"
+        );
+        assert!(
+            text.contains("GLEANER_PORT") && text.contains("Try again"),
+            "{text}"
+        );
+    }
 
     #[test]
     fn only_a_backend_that_answers_has_a_port_to_show() {

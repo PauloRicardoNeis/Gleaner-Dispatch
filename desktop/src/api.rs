@@ -34,6 +34,17 @@ impl From<ureq::Error> for ApiError {
     }
 }
 
+/// How one request ended, by kind (see [`Api::ask`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reply {
+    /// A complete HTTP answer, whatever its status.
+    Answered { status: u16, body: String },
+    /// Something answered, but not the way a web server does.
+    NotHttp(String),
+    /// No complete answer: the time ran out, or the connection broke.
+    Silent(String),
+}
+
 impl Api {
     pub fn new(port: u16, timeout: Duration) -> Self {
         let agent = ureq::Agent::config_builder()
@@ -50,22 +61,43 @@ impl Api {
         }
     }
 
-    pub fn get_text(&self, path: &str) -> Result<String, ApiError> {
+    /// One GET: the answer's status and body, whatever the status.
+    fn get(&self, path: &str) -> Result<(u16, String), ureq::Error> {
         let mut response = self
             .agent
             .get(format!("{}{path}", self.base))
             .header("X-Gleaner-Client", CLIENT)
             .call()?;
-        let status = response.status();
+        let status = response.status().as_u16();
         let body = response
             .body_mut()
             .with_config()
             .limit(4 * 1024 * 1024)
             .read_to_string()?;
-        if !status.is_success() {
-            return Err(ApiError(format!("HTTP {} from {path}", status.as_u16())));
+        Ok((status, body))
+    }
+
+    pub fn get_text(&self, path: &str) -> Result<String, ApiError> {
+        let (status, body) = self.get(path)?;
+        if !(200..300).contains(&status) {
+            return Err(ApiError(format!("HTTP {status} from {path}")));
         }
         Ok(body)
+    }
+
+    /// One GET whose outcome is kept apart by kind, for telling who is on a port (probe.rs):
+    /// an answer, something that is not HTTP at all, or no answer.
+    pub fn ask(&self, path: &str) -> Reply {
+        match self.get(path) {
+            Ok((status, body)) => Reply::Answered { status, body },
+            Err(
+                e @ (ureq::Error::Protocol(_)
+                | ureq::Error::Http(_)
+                | ureq::Error::LargeResponseHeader(..)
+                | ureq::Error::BodyExceedsLimit(_)),
+            ) => Reply::NotHttp(e.to_string()),
+            Err(e) => Reply::Silent(e.to_string()),
+        }
     }
 
     pub fn get_json(&self, path: &str) -> Result<Value, ApiError> {
