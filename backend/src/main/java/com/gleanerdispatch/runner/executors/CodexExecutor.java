@@ -45,6 +45,22 @@ public class CodexExecutor extends CliAgentExecutor {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
+    /**
+     * Narrows {@code workspace-write} to the folder the agent works in, for asset tasks. By
+     * itself that mode also lets commands write in the system's temporary folders and in any
+     * extra folder the owner's {@code ~/.codex/config.toml} lists under
+     * {@code sandbox_workspace_write.writable_roots}; what is written there would neither be
+     * delivered nor cleaned up. These overrides take all of that away. The settings cannot put
+     * any of it back: {@link CodexArguments} refuses every override of a {@code sandbox...} key.
+     *
+     * <p>The three key names are found inside the program file of Codex CLI 0.174.0, next to
+     * each other, and are in Codex's configuration reference; no run has shown them at work.
+     */
+    static final List<String> ASSET_SANDBOX = List.of(
+            "-c", "sandbox_workspace_write.writable_roots=[]",
+            "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true",
+            "-c", "sandbox_workspace_write.exclude_slash_tmp=true");
+
     private final RunnerProperties.Codex codex;
 
     @Autowired
@@ -115,8 +131,9 @@ public class CodexExecutor extends CliAgentExecutor {
      *   --skip-git-repo-check [--model &lt;model&gt;] --output-last-message &lt;file&gt; [extra args]
      * </pre>
      *
-     * An asset task is started like a chat task but with {@code --sandbox workspace-write}: its
-     * commands may write in the folder it works in, an empty scratch folder, and nowhere else.
+     * An asset task is started like a chat task but with {@code --sandbox workspace-write} and
+     * {@link #ASSET_SANDBOX}: its commands may write in the folder it works in, an empty scratch
+     * folder, and nowhere else.
      *
      * {@code --skip-git-repo-check} is there because a chat or asset task's scratch folder is
      * not a git repository, and Codex refuses to start outside one without it.
@@ -132,6 +149,9 @@ public class CodexExecutor extends CliAgentExecutor {
         command.addAll(List.of("exec", "--json", "--color", "never",
                 "--sandbox", mode == AgentMode.CHAT ? "read-only" : "workspace-write",
                 "-c", "approval_policy=never"));
+        if (mode == AgentMode.ASSET) {
+            command.addAll(ASSET_SANDBOX);
+        }
         if (mode != AgentMode.CODE) {
             command.add("--skip-git-repo-check");
         }
