@@ -100,12 +100,13 @@ do not want that.
 | `npm run dev` | Dev server with live reload on port 5173 |
 | `npm run typecheck` | Compiles the TypeScript without producing files (like `javac` with no output) |
 | `npm run lint` | ESLint, the standard Vite React + TypeScript rules |
-| `npm test` | Unit tests (Vitest) for the pure helpers in `src/lib` |
+| `npm test` | Unit tests (Vitest) for the pure helpers in `src/lib` and the theme's contrast in `src/theme` |
 | `npm run build` | Type-checks, then writes the static site to `dist/` |
 | `npm run preview` | Serves `dist/` on port 4173, with the same `/api` forwarding |
 | `npm run generate:api` | Regenerates the API types from the backend (see below) |
 | `npm run storybook` | The component catalogue on port 6006 (see "Component catalogue and visual tests") |
 | `npm run build-storybook` | The catalogue as static files in `storybook-static/`, which the visual tests use |
+| `npm run test:visual` | The visual tests (Playwright, `playwright.visual.config.ts`); Linux container only, see `visual/README.md` |
 
 ## The typed API client
 

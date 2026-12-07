@@ -40,7 +40,7 @@ jobs:
             || { echo "package.json has @playwright/test ${wanted}: change the container image in visual.yml to match" >&2; exit 1; }
         shell: bash
       - run: npm run build-storybook
-      - run: npx playwright test
+      - run: npm run test:visual
       - name: The differences, if any
         if: failure()
         uses: actions/upload-artifact@v4

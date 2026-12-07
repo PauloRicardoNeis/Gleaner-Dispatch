@@ -14,5 +14,5 @@
     "noEmit": true,
     "strict": true
   },
-  "include": [".storybook", "visual", "playwright.config.ts"]
+  "include": [".storybook", "visual", "a11y", "playwright.*.config.ts"]
 }
