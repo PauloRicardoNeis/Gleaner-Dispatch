@@ -8,15 +8,18 @@ import { demoApi } from "./mock/demoApi.ts";
 
 const backend = process.env.GLEANER_BACKEND ?? "http://localhost:8080";
 const proxy = { "/api": backend, "/v3": backend };
-// `npm run dev:demo`: made-up data from mock/demoApi.ts instead of the backend.
-const demo = process.env.GLEANER_DEMO === "1";
 
-export default defineConfig({
-  plugins: demo ? [react(), demoApi()] : [react()],
-  server: { proxy: demo ? {} : proxy },
-  preview: { proxy },
-  // One JavaScript file of about 0.7 MB (mostly the chart library) is fine for an app served from
-  // localhost, so the default 500 kB warning is raised instead of splitting the bundle.
-  build: { outDir: "dist", chunkSizeWarningLimit: 1000 },
-  test: { environment: "node", include: ["src/**/*.test.ts"] },
+// `npm run dev:demo` starts Vite in the mode "demo": made-up data from mock/demoApi.ts instead of
+// the backend. A mode, not an environment variable, so the script is the same on every system.
+export default defineConfig(({ mode }) => {
+  const demo = mode === "demo";
+  return {
+    plugins: demo ? [react(), demoApi()] : [react()],
+    server: { proxy: demo ? {} : proxy },
+    preview: { proxy },
+    // One JavaScript file of about 0.7 MB (mostly the chart library) is fine for an app served from
+    // localhost, so the default 500 kB warning is raised instead of splitting the bundle.
+    build: { outDir: "dist", chunkSizeWarningLimit: 1000 },
+    test: { environment: "node", include: ["src/**/*.test.ts"] },
+  };
 });
