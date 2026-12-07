@@ -23,6 +23,12 @@ import java.util.concurrent.TimeoutException;
  * it cannot start anything), then listed again until no new process turns up, and only then
  * told to stop.
  *
+ * <p>A process that has started children is killed outright while it is still frozen (SIGKILL
+ * ends a stopped process without letting it run again). Woken up to stop politely, it could
+ * start one more child on its way out, and once it is gone that child cannot be found: this made
+ * children survive now and then on busy machines. Only processes without children are asked to
+ * stop and given the grace period.
+ *
  * <p>Windows cannot freeze a process, but it remembers who started a process even after the
  * starter is gone. So there the tree is killed as listed, and then swept: anything started by
  * a process on the list is killed too, until a look turns up nothing new.
@@ -40,15 +46,24 @@ public final class ProcessTree {
     }
 
     /**
-     * Asks the process and all its descendants to stop (SIGTERM on Linux and macOS, so they can
-     * clean up; on Windows that is already a kill), waits up to {@code grace}, then kills whatever
-     * is still alive.
+     * Stops the process and all its descendants. On Linux and macOS those that have started
+     * children are killed at once; the others are asked to stop (SIGTERM, so they can clean up).
+     * On Windows asking is already a kill. Waits up to {@code grace}, then kills whatever is
+     * still alive.
      */
     public static void kill(Process process, Duration grace) {
         Set<ProcessHandle> all = freeze(process.toHandle());
+        Set<ProcessHandle> polite = all;
+        if (!WINDOWS) {
+            // Still frozen, so the list of children is complete and cannot grow.
+            List<ProcessHandle> parents = all.stream().filter(p -> p.children().findAny().isPresent()).toList();
+            parents.forEach(ProcessHandle::destroyForcibly);
+            polite = new LinkedHashSet<>(all);
+            parents.forEach(polite::remove);
+        }
         // A frozen process receives the request to stop as soon as it is woken again.
-        all.forEach(ProcessHandle::destroy);
-        signal("CONT", all);
+        polite.forEach(ProcessHandle::destroy);
+        signal("CONT", polite);
         CompletableFuture<?>[] exits = all.stream().map(ProcessHandle::onExit).toArray(CompletableFuture[]::new);
         try {
             CompletableFuture.allOf(exits).get(grace.toMillis(), TimeUnit.MILLISECONDS);
