@@ -16,6 +16,11 @@ env:
   # to leave it alone, it leaves the runtime as jlink made it.
   LINUXDEPLOY_EXCLUDED_LIBRARIES: libjvm.so
 
+# A newer push to the same pull request makes an older run of this workflow pointless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     strategy:
