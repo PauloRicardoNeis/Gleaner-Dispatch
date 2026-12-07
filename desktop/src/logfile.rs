@@ -2,7 +2,9 @@
 //! `data/logs/`, kept to a fixed size.
 //!
 //! When the file reaches its cap it is renamed to `<name>.1` (replacing the previous one) and a
-//! new file is started, so the two together never take more than twice the cap.
+//! new file is started, so the two together never take more than twice the cap. If the rename
+//! is refused (on Windows, while another program has `<name>.1` open), the file is emptied
+//! instead: the cap holds and the new lines are kept, at the price of the older ones.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -51,7 +53,8 @@ impl CappedLog {
     /// Writes some bytes, normally whole lines. Rotates first when they would pass the cap.
     pub fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
         if self.size > 0 && self.size + bytes.len() as u64 > self.cap {
-            self.rotate()?;
+            // Whatever happens to the old lines, these new ones are still written below.
+            let _ = self.rotate();
         }
         // One write longer than the cap on its own is cut, so one runaway line cannot fill the disk.
         let bytes = &bytes[..bytes.len().min(self.cap as usize)];
@@ -73,14 +76,21 @@ impl CappedLog {
     fn rotate(&mut self) -> io::Result<()> {
         // Windows cannot rename a file that is open, so close it first.
         self.file = None;
-        let renamed = fs::rename(&self.path, Self::previous(&self.path));
+        if fs::rename(&self.path, Self::previous(&self.path)).is_err() {
+            // Start over in the same file. (Opened for this alone: a file opened for appending
+            // cannot be cut short on Windows.)
+            let _ = OpenOptions::new()
+                .write(true)
+                .truncate(true)
+                .open(&self.path);
+        }
         let file = OpenOptions::new()
             .create(true)
             .append(true)
             .open(&self.path)?;
         self.size = file.metadata()?.len();
         self.file = Some(file);
-        renamed
+        Ok(())
     }
 }
 
@@ -161,6 +171,34 @@ mod tests {
         assert_eq!(
             fs::metadata(CappedLog::previous(&path)).unwrap().len(),
             5000
+        );
+    }
+
+    #[test]
+    fn when_the_previous_file_cannot_be_replaced_no_line_is_dropped_and_the_cap_holds() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join(BACKEND_LOG);
+        // A folder that is not empty in the previous file's place: the rename fails everywhere.
+        fs::create_dir_all(CappedLog::previous(&path).join("in the way")).unwrap();
+        let mut log = CappedLog::open(&path, 2048).unwrap();
+        for i in 0..500 {
+            log.write(format!("line {i:04} {}\n", "x".repeat(20)).as_bytes())
+                .unwrap();
+        }
+        assert!(fs::metadata(&path).unwrap().len() <= 2048);
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(
+            text.ends_with(&format!("line 0499 {}\n", "x".repeat(20))),
+            "{text}"
+        );
+        // The line that set off each new start is the first line of the new file, not lost.
+        assert!(text.starts_with("line 0"), "{text}");
+        let first: usize = text[5..9].parse().unwrap();
+        let lines = text.lines().count();
+        assert_eq!(
+            first + lines,
+            500,
+            "the lines since the last start are all there"
         );
     }
 
