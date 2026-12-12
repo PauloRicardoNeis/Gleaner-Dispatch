@@ -249,6 +249,23 @@ class GeminiCollectorTest {
     }
 
     @Test
+    void anIneligibleAccountNamesGooglesReasonCodeButNotItsText() throws Exception {
+        // What Google answered a real personal account in December 2026, shortened.
+        loadBody = """
+                {"allowedTiers": [{"id": "standard-tier", "userDefinedCloudaicompanionProject": true}],
+                 "ineligibleTiers": [{"reasonCode": "UNSUPPORTED_CLIENT", "tierId": "free-tier",
+                   "reasonMessage": "This client is no longer supported. Visit https://example.invalid"},
+                   {"reasonCode": "not a code", "tierId": "other"}]}""";
+        GeminiQuotaSource source = source(credentials(IN_AN_HOUR), "", Map.of());
+
+        assertThatThrownBy(source::read).isInstanceOf(SourceException.class)
+                .hasMessageContaining("not eligible (UNSUPPORTED_CLIENT)")
+                .hasMessageContaining("gleaner.collectors.gemini.project")
+                .hasMessageNotContaining("example.invalid")
+                .hasMessageNotContaining("not a code");
+    }
+
+    @Test
     void anExpiredOrRejectedTokenSaysToOpenGeminiCliAndNeverShowsTheToken() throws Exception {
         GeminiQuotaSource expired = source(credentials(NOW.minusSeconds(1).toEpochMilli()), "p", Map.of());
         assertThatThrownBy(expired::read).isInstanceOf(SourceException.class)
