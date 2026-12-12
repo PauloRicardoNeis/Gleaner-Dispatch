@@ -6,6 +6,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -141,8 +142,11 @@ public class GeminiQuotaSource implements UsageSource {
         }
         String id = firstNonBlank(answer.path("cloudaicompanionProject").asString(""));
         if (id == null) {
-            throw new SourceException("Gemini did not name a Code Assist project for this account."
-                    + " Set gleaner.collectors.gemini.project (or GOOGLE_CLOUD_PROJECT) to your project id.");
+            List<String> refusals = ineligibleReasons(answer);
+            throw new SourceException("Gemini did not name a Code Assist project for this account"
+                    + (refusals.isEmpty() ? "." : "; Google says it is not eligible (" + String.join(", ", refusals) + ").")
+                    + " If you have a Code Assist project, set gleaner.collectors.gemini.project (or GOOGLE_CLOUD_PROJECT)"
+                    + " to its id; otherwise there is no Gemini CLI quota to read.");
         }
         discovered = new DiscoveredProject(token.signInId(), id);
         return id;
@@ -191,6 +195,22 @@ public class GeminiQuotaSource implements UsageSource {
         } catch (JacksonException e) {
             return null;
         }
+    }
+
+    /**
+     * The {@code reasonCode} of each tier {@code loadCodeAssist} lists under {@code ineligibleTiers},
+     * such as {@code UNSUPPORTED_CLIENT}. As with {@link #errorCode}, only values that look like
+     * such a code are returned; the free-text {@code reasonMessage} never is.
+     */
+    static List<String> ineligibleReasons(JsonNode loadCodeAssist) {
+        List<String> reasons = new ArrayList<>();
+        for (JsonNode tier : loadCodeAssist.path("ineligibleTiers")) {
+            String code = tier.path("reasonCode").asString("");
+            if (ERROR_CODE.matcher(code).matches() && !reasons.contains(code)) {
+                reasons.add(code);
+            }
+        }
+        return reasons;
     }
 
     private static String firstNonBlank(String... values) {

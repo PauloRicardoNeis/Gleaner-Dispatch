@@ -15,7 +15,7 @@ fake servers and fixture files. Work through [the checklist](#how-to-verify-on-y
 ## How it works
 
 Code: `backend/src/main/java/com/gleanerdispatch/runner/collectors/`. Start reading at
-`CollectorsConfiguration`, which builds the two collectors and lists their sources in order.
+`CollectorsConfiguration`, which builds the collectors and lists their sources in order.
 
 - A **collector** (`ProviderCollector`) belongs to one provider. It holds a list of **sources**
   (`UsageSource`), best first.
@@ -31,7 +31,9 @@ Code: `backend/src/main/java/com/gleanerdispatch/runner/collectors/`. Start read
 
 | Collector | Plans it feeds (`provider:`) | Sources, best first | Sample `source` |
 |---|---|---|---|
-| `claude` | `anthropic` | 1. `oauth-usage`: the usage endpoint, with the Claude Code sign-in | `oauth_usage` |
+| `claude` | `anthropic` | 1. `cli-usage`: ask the `claude` CLI | `cli` |
+| | | 2. `oauth-usage`: the usage endpoint, with the Claude Code sign-in | `oauth_usage` |
+| | | 3. `statusline`: what Claude Code's status line last posted | `cli` |
 | `codex` | `openai` | 1. `app-server`: ask the `codex` CLI | `cli` |
 | | | 2. `session-logs`: newest rate limits in Codex's log files | `logs` |
 
@@ -51,6 +53,40 @@ carries the latest stored one, however old. See "Usage before and after" in
 [runner.md](runner.md).
 
 ## Claude
+
+### 1. `claude` itself (`cli-usage`)
+
+The app starts the installed `claude` CLI and asks it for its usage over the control protocol
+Claude Code's agent SDK uses: one JSON object per line on stdin and stdout.
+
+```
+claude -p --safe-mode --no-session-persistence --strict-mcp-config        --input-format stream-json --output-format stream-json --verbose
+we send:  {"type":"control_request","request_id":"gleaner-usage","request":{"subtype":"get_usage","skip_behaviors":true}}
+it sends: {"type":"control_response","response":{"subtype":"success","request_id":"gleaner-usage",
+           "response":{"rate_limits_available":true,"rate_limits":{"five_hour":{...},"seven_day":{...},...}}}}
+```
+
+No prompt is sent, so no model is called and no quota is spent (the answer reports
+`total_cost_usd: 0`). Claude Code reads its own sign-in and **renews it when it has expired**, so
+no token passes through this app and readings do not stop when the saved token runs out. This is
+how T3 Code reads Claude limits too. `--safe-mode` keeps your hooks, plugins and MCP servers from
+running on each check; it does not change the sign-in. (`--bare` would, so it is not used.)
+
+`rate_limits` has the same shape as the usage endpoint's answer below and is read by the same
+parser. When `rate_limits_available` is false (Claude Code signed in with an API key, not a plan)
+the source fails with a message saying so. One check takes about 2 seconds on Windows (7 the first
+time, while `claude` renews an expired sign-in). The process is always stopped afterwards, also on
+timeout. Around a run the collector is asked every 2 minutes, so `claude` is started that often
+while one is going.
+
+The protocol is not a documented public API (the SDK calls `get_usage` experimental). If a
+Claude Code update changes it, this source breaks and the next one is used.
+
+The `claude` started here must use your own sign-in. A backend started from inside a Claude Code
+or Claude desktop session inherits that session's environment, which can point `claude` at the
+session's sign-in instead; start the backend from a plain terminal or as a service.
+
+### 2. The usage endpoint (`oauth-usage`)
 
 `GET https://api.anthropic.com/api/oauth/usage` with two headers:
 `Authorization: Bearer <access token>` and `anthropic-beta: oauth-2025-04-20`.
@@ -80,12 +116,13 @@ Each key becomes the window `<plan id>.<key>`, for example `claude-max.five_hour
 `seven_day_sonnet` or `seven_day_opus`, add a window of that kind to the plan in `plans.yaml`; no
 code change is needed. `extra_usage` (pay-as-you-go credits) is ignored.
 
-**Expired token.** Claude Code's token is short-lived (hours, not days) and Claude Code refreshes it whenever it
-runs. This app does not refresh it. When it has expired you get one `source_failure` event saying
-"Open Claude Code once so it refreshes the token"; after you do, the next tick writes
-`source_recovered`. If you rarely open Claude Code, expect gaps in the Claude readings.
+**Expired token.** Claude Code's token is short-lived (about 8 hours) and only the `claude` CLI
+renews it; the Claude desktop app keeps its own sign-in and never writes this file. This app does
+not renew it either. When `cli-usage` works it renews the file as a side effect, so this source
+mostly matters when `claude` is not on the backend's `PATH`. When the token has expired you get one
+`source_failure` event saying "Open Claude Code once so it refreshes the token".
 
-### Second source: Claude Code's status line
+### 3. Claude Code's status line (`statusline`)
 
 When the usage endpoint fails (expired token, changed endpoint, missing `user:profile` scope),
 the Claude collector falls back to what Claude Code itself reports. Claude Code can run a command
@@ -281,9 +318,18 @@ of that, the window `<plan id>.daily` (1440 minutes, the one in the default `pla
 **most used bucket of all models**, so the app never thinks there is more left than the tightest
 model has. To track a model on its own, add a window with its id as `kind` to the plan.
 
-**Expired token.** As with Claude, the token is short-lived and this app does not refresh it
-(that would mean borrowing Gemini CLI's own OAuth client). When it has expired you get one
-`source_failure` event saying "Open Gemini CLI once so it refreshes the token".
+**Expired token.** The token lasts about an hour and this app does not refresh it (that would mean
+borrowing Gemini CLI's own OAuth client). When it has expired you get one `source_failure` event
+saying "Open Gemini CLI once so it refreshes the token". Starting `gemini --acp` renews it without
+sending a prompt, but there is no `get_usage`-style query to ask Gemini CLI for its quota, so the
+Claude approach does not carry over.
+
+**No Code Assist tier.** By December 2026 Google no longer served Gemini CLI on the free
+"Gemini Code Assist for individuals" tier: `loadCodeAssist` lists it under `ineligibleTiers` with
+reason `UNSUPPORTED_CLIENT` and names no project. The source then fails with a message naming that
+code (never Google's free text). Unless you have a paid Code Assist project to set in
+`gemini.project`, there is no Gemini CLI quota to read; switch the collector off with
+`gemini.enabled: false`.
 
 ## Settings
 
@@ -293,11 +339,14 @@ with an environment variable, e.g. `GLEANER_COLLECTORS_CODEX_BINARY=/opt/codex/b
 | Key | Default | Meaning |
 |---|---|---|
 | `claude.enabled` | `true` | Switch the Claude collector off with `false` |
+| `claude.cli-enabled` | `true` | Ask the `claude` CLI first; `false` removes that source |
+| `claude.binary` | `claude` | Name to look up on the `PATH`, or a full path |
+| `claude.cli-args` | see application.yaml | Arguments after the binary (comma-separated) |
 | `claude.base-url` | `https://api.anthropic.com` | Where the usage endpoint lives |
 | `claude.credentials-file` | `~/.claude/.credentials.json` | Claude Code's sign-in file |
 | `claude.keychain-service` | `Claude Code-credentials` | macOS Keychain entry; empty = never ask the Keychain |
 | `claude.user-agent` | `gleaner-dispatch` | `User-Agent` header (see checklist step 3) |
-| `claude.timeout` | `PT20S` | Limit for the HTTP call |
+| `claude.timeout` | `PT20S` | Limit for the HTTP call, or one whole `claude` conversation |
 | `claude.statusline-enabled` | `true` | Accept status line posts and use them as the fallback; `false` makes the endpoint answer 404 |
 | `claude.statusline-max-age` | `PT30M` | Ignore status line readings whose numbers last changed longer ago than this |
 | `codex.enabled` | `true` | Switch the Codex collector off with `false` |
@@ -314,7 +363,8 @@ with an environment variable, e.g. `GLEANER_COLLECTORS_CODEX_BINARY=/opt/codex/b
 | `gemini.user-agent` | `gleaner-dispatch` | `User-Agent` header |
 | `gemini.timeout` | `PT20S` | Limit for each HTTP call |
 
-In tests (`application-test.yaml`) all collectors are off.
+In tests (`application-test.yaml`) all collectors are off, and `claude.binary` names a program that
+does not exist, so a test that switches the Claude collector on can never start the real CLI.
 
 ## How to verify on your computer
 

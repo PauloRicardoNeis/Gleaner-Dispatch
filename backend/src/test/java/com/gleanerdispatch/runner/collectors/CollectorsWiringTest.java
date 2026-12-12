@@ -19,11 +19,12 @@ import com.gleanerdispatch.scheduler.MainLoop;
 import com.gleanerdispatch.store.EventRepository;
 
 /**
- * All collectors switched on, on a computer with no Claude Code or Gemini CLI sign-in and no Codex: the
+ * All collectors switched on, on a computer with no Claude Code or Gemini CLI sign-in and no Codex or Claude CLI: the
  * app must start, tick without a single {@code source_failure}, and show the sources as absent.
  */
 @SpringBootTest(properties = {
         "gleaner.collectors.claude.enabled=true",
+        "gleaner.collectors.claude.binary=build/no-such-folder/claude",
         "gleaner.collectors.claude.credentials-file=build/no-such-folder/.credentials.json",
         "gleaner.collectors.claude.keychain-service=",
         "gleaner.collectors.claude.base-url=http://127.0.0.1:9",
@@ -68,9 +69,9 @@ class CollectorsWiringTest {
         mvc.perform(get("/api/collectors"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.collector == 'claude')].source").value(
-                        org.hamcrest.Matchers.contains("oauth-usage", "statusline")))
+                        org.hamcrest.Matchers.contains("cli-usage", "oauth-usage", "statusline")))
                 .andExpect(jsonPath("$[?(@.collector == 'claude')].state").value(
-                        org.hamcrest.Matchers.contains("ABSENT", "ABSENT")))
+                        org.hamcrest.Matchers.contains("ABSENT", "ABSENT", "ABSENT")))
                 .andExpect(jsonPath("$[?(@.collector == 'codex')].source").value(
                         org.hamcrest.Matchers.contains("app-server", "session-logs")));
     }

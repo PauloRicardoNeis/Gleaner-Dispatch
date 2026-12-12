@@ -39,15 +39,23 @@ gleaner:
     # see docs/collectors.md. A provider you are not signed in to on this computer is skipped quietly.
     claude:
       enabled: true
-      # GET <base-url>/api/oauth/usage (unofficial; the endpoint behind Claude Code's /usage screen).
+      # First source: start the claude CLI and ask it for its usage (get_usage over stream-json; no
+      # prompt, no model call). Claude Code renews its own sign-in, so this keeps working when the
+      # saved token has expired. "claude" searches your PATH; a full path also works.
+      cli-enabled: true
+      binary: claude
+      # --safe-mode keeps your hooks, plugins and MCP servers from running on each check.
+      cli-args: -p,--safe-mode,--no-session-persistence,--strict-mcp-config,--input-format,stream-json,--output-format,stream-json,--verbose
+      # Second source: GET <base-url>/api/oauth/usage (unofficial; the endpoint behind Claude Code's /usage screen).
       base-url: https://api.anthropic.com
       # Where Claude Code keeps its sign-in on Linux and Windows. "~" is your home folder.
       credentials-file: ~/.claude/.credentials.json
       # On macOS the sign-in is in the Keychain under this name. Leave empty to never ask the Keychain.
       keychain-service: Claude Code-credentials
       user-agent: gleaner-dispatch
+      # Give up on one HTTP call, or one CLI conversation, after this long.
       timeout: PT20S
-      # Second source: the rate limits Claude Code's status line command posts to
+      # Third source: the rate limits Claude Code's status line command posts to
       # /api/collectors/claude/statusline (see docs/collectors.md). Older than statusline-max-age: not used.
       statusline-enabled: true
       statusline-max-age: PT30M

@@ -137,7 +137,7 @@ Tasks filed this way wait as `needs_review` until you approve them.
 
 | Topic | Read |
 | --- | --- |
-| Reading usage from Claude and Codex, and how to verify it | [docs/collectors.md](docs/collectors.md) |
+| Reading usage from Claude, Codex and Gemini, and how to verify it | [docs/collectors.md](docs/collectors.md) |
 | How the leftover and the spendable amount are worked out | [docs/forecast.md](docs/forecast.md) |
 | Task files, routes and executors, field by field | [docs/tasks.md](docs/tasks.md) |
 | How the dispatcher picks tasks, dry run and live mode, pausing | [docs/dispatch.md](docs/dispatch.md) |
@@ -161,7 +161,7 @@ backend/src/main/java/com/gleanerdispatch/
 ├─ backlog/      tasks, tiers, routes, executors; reads config/routes.yaml and config/tasks/*.yaml
 ├─ dispatch/     picks tasks for spare capacity (dry run by default), pause switch, run records
 ├─ runner/       the part that holds the sign-ins and could move to another machine
-│  ├─ collectors/  one per provider: Claude, Codex
+│  ├─ collectors/  one per provider: Claude, Codex, Gemini
 │  └─ executors/   one per CLI agent: Claude Code
 ├─ scheduler/    MainLoop: every 15 minutes, collect → forecast → backlog → dispatch
 ├─ store/        all SQL, by hand with Spring's JdbcClient

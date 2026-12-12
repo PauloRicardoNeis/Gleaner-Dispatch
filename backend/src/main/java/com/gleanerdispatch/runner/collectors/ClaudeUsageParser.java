@@ -8,7 +8,8 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Turns the JSON from Claude's usage endpoint into readings. The response looks like
+ * Turns the JSON from Claude's usage endpoint into readings. The {@code rate_limits} object of
+ * Claude Code's own {@code get_usage} answer has the same shape. The response looks like
  *
  * <pre>
  * {"five_hour": {"utilization": 42.0, "resets_at": "2026-11-30T05:00:00+00:00"},
@@ -33,6 +34,11 @@ public final class ClaudeUsageParser {
         } catch (JacksonException e) {
             throw new SourceException("Claude usage response is not valid JSON.");
         }
+        return parse(root);
+    }
+
+    /** The same, for JSON already read: also the {@code rate_limits} object of Claude Code's {@code get_usage}. */
+    public static List<WindowReading> parse(JsonNode root) throws SourceException {
         List<WindowReading> readings = new ArrayList<>();
         for (Map.Entry<String, JsonNode> entry : root.properties()) {
             JsonNode window = entry.getValue();
