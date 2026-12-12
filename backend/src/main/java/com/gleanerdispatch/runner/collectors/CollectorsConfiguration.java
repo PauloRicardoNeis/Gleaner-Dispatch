@@ -24,7 +24,7 @@ import com.gleanerdispatch.store.UsageWindowRepository;
 @EnableConfigurationProperties(CollectorsProperties.class)
 public class CollectorsConfiguration {
 
-    /** Claude: first the OAuth usage endpoint, then what Claude Code's status line last reported. */
+    /** Claude: first the claude CLI itself, then the OAuth usage endpoint, then what Claude Code's status line last reported. */
     @Bean
     @ConditionalOnProperty(name = "gleaner.collectors.claude.enabled", havingValue = "true")
     ProviderCollector claudeCollector(CollectorsProperties properties, PlanRepository plans,
@@ -33,6 +33,9 @@ public class CollectorsConfiguration {
         ClaudeCredentials credentials = new ClaudeCredentials(expandHome(config.credentialsFile()),
                 ClaudeCredentials.defaultKeychainCommand(config.keychainService()));
         List<UsageSource> sources = new ArrayList<>();
+        if (config.cliEnabled()) {
+            sources.add(new ClaudeCliUsageSource(config.binary(), config.cliArgs(), config.timeout()));
+        }
         sources.add(new ClaudeOauthUsageSource(config.baseUrl(), credentials, config.userAgent(), config.timeout(), clock));
         if (config.statuslineEnabled()) {
             sources.add(new ClaudeStatusLineSource(statusLine, config.statuslineMaxAge(), clock));

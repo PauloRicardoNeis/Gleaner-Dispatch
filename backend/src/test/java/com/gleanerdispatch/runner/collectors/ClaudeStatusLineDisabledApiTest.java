@@ -44,10 +44,10 @@ class ClaudeStatusLineDisabledApiTest {
                 .andExpect(status().isNotFound());
         assertThat(statusLine.latest()).isNull();
 
-        // The collectors' status is still served, and the Claude collector has only its first source.
+        // The collectors' status is still served, and the Claude collector has no status line source.
         mvc.perform(get("/api/collectors"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.collector == 'claude')].source").value(
-                        org.hamcrest.Matchers.contains("oauth-usage")));
+                        org.hamcrest.Matchers.contains("cli-usage", "oauth-usage")));
     }
 }

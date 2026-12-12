@@ -12,6 +12,8 @@ gleaner:
     # Tests never touch the real sign-ins or the network; a test that needs a collector builds its own.
     claude:
       enabled: false
+      # Also for tests that switch the collector on: the real claude CLI must never be started.
+      binary: no-such-claude
     codex:
       enabled: false
     gemini:
