@@ -40,5 +40,14 @@
     "macOS": {
       "minimumSystemVersion": "11.0"
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEFBQzIwN0UxMzcxODRDMzcKUldRM1RCZzM0UWZDcXBOeitRVzBLdWhUcDFuMDFjMUxRV1NKYnNCYUszN3dVWlloY1VUa2Z3bTQK",
+      "endpoints": [
+        "https://github.com/PauloRicardoNeis/Gleaner-Dispatch/releases/latest/download/latest.json"
+      ],
+      "requireSignedVersion": true
+    }
   }
 }

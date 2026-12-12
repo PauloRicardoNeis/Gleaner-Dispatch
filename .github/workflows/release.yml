@@ -1,14 +1,23 @@
 name: Release
 
-# Runs only when a version tag (v0.1.0, v0.2.0, ...) is pushed: builds the desktop installers on
-# each system and attaches them to a draft GitHub Release for that tag, which you then check and
-# publish by hand. Nothing here runs on pull requests, and nothing is published automatically.
+# Runs only when a version tag (v0.1.0, v0.2.0, ...) is pushed, normally by
+# `node scripts/release.mjs patch|minor|major|<version>`. Builds the desktop installers on each
+# system into one draft GitHub Release for that tag. With the secret TAURI_SIGNING_PRIVATE_KEY,
+# the builds also make signed update files; once all three systems have succeeded, the last job
+# writes latest.json from them and publishes the release, so the address the installed apps ask
+# (releases/latest/download/latest.json) only ever answers with a complete release. Without the
+# secret the release has the installers only and stays a draft, to be published by hand.
 on:
   push:
     tags: ["v*"]
 
 permissions:
   contents: write
+
+# Two runs for the same tag would fight over one release.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   # The AppImage tool copies the libraries every program in the app needs. The bundled Java's
@@ -21,6 +30,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
       - name: The tag matches version.json
         run: |
           version=$(node -p "require('./version.json').version")
@@ -28,9 +40,52 @@ jobs:
             echo "The tag is ${GITHUB_REF_NAME}, but version.json says ${version}: tag v${version}, or change version.json first." >&2
             exit 1
           fi
+      - name: The release scripts' tests
+        run: node --test scripts/release.test.mjs
+
+  # One draft release, made before the builds start, so the three builds never race to create
+  # it. A re-run reuses the draft; a tag whose release is already published is refused.
+  prepare:
+    needs: check-version
+    runs-on: ubuntu-latest
+    outputs:
+      release-id: ${{ steps.release.outputs.id }}
+      signed: ${{ steps.key.outputs.signed }}
+    steps:
+      - name: Draft release for the tag
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          found=$(gh api --paginate "repos/$REPO/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$TAG\") | \"\(.id) \(.draft)\"" | head -n 1)
+          if [ -n "$found" ]; then
+            read -r id draft <<<"$found"
+            if [ "$draft" != "true" ]; then
+              echo "The release for $TAG is already published; make a new version instead." >&2
+              exit 1
+            fi
+            echo "Reusing the draft release $id."
+          else
+            id=$(gh api "repos/$REPO/releases" \
+              -f tag_name="$TAG" \
+              -f name="Gleaner Dispatch $TAG" \
+              -f body="Installers for Windows, Linux and macOS. Read docs/desktop.md before installing; the macOS app is not signed." \
+              -F draft=true -F prerelease=false --jq .id)
+          fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+      # Update files (signed copies of the installers) are made only when the repository has
+      # the secret TAURI_SIGNING_PRIVATE_KEY. docs/desktop.md, "Updates", says how to set it up.
+      - name: Whether update files can be signed
+        id: key
+        env:
+          HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+        run: echo "signed=$HAS_KEY" >> "$GITHUB_OUTPUT"
 
   build:
-    needs: check-version
+    needs: prepare
     strategy:
       fail-fast: false
       matrix:
@@ -77,20 +132,18 @@ jobs:
       - name: Tauri command-line tool
         working-directory: desktop
         run: npm ci
-      # Update files (signed copies of the installers, and latest.json listing them) are made
-      # only when the repository has the secret TAURI_SIGNING_PRIVATE_KEY; without it the release
-      # has the installers alone. docs/desktop.md, "Updates", says how to set it up.
       - name: Update files, if a signing key is set
         id: updater
-        env:
-          HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
         run: |
-          if [ "$HAS_KEY" = "true" ]; then
+          if [ "${{ needs.prepare.outputs.signed }}" = "true" ]; then
             echo "config=--config tauri.updater.json" >> "$GITHUB_OUTPUT"
           else
             echo "No TAURI_SIGNING_PRIVATE_KEY secret: building without update files."
             echo "config=" >> "$GITHUB_OUTPUT"
           fi
+      # Uploads the installers (and, with a key, the update files and their .sig files) to the
+      # draft. latest.json is not made here: each build knows only its own system, so the
+      # publish job writes it once from all of them.
       - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -100,9 +153,68 @@ jobs:
           projectPath: desktop
           tauriScript: npx tauri
           args: --bundles ${{ matrix.bundles }} --config tauri.bundle.json ${{ steps.updater.outputs.config }}
-          includeUpdaterJson: true
-          tagName: ${{ github.ref_name }}
-          releaseName: Gleaner Dispatch ${{ github.ref_name }}
-          releaseBody: "Installers for Windows, Linux and macOS. Read docs/desktop.md before installing; the macOS app is not signed."
-          releaseDraft: true
-          prerelease: false
+          releaseId: ${{ needs.prepare.outputs.release-id }}
+          includeUpdaterJson: false
+
+  # Runs only when every build above succeeded.
+  publish:
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Without a signing key, leave the draft
+        if: needs.prepare.outputs.signed != 'true'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          {
+            echo "### $TAG stays a draft"
+            echo
+            echo "There is no \`TAURI_SIGNING_PRIVATE_KEY\` secret, so this release has the installers only, no update files and no \`latest.json\`."
+            echo "Installed copies are not offered it. Check the draft under Releases and publish it by hand."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: needs.prepare.outputs.signed == 'true'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: needs.prepare.outputs.signed == 'true'
+        with:
+          node-version: "22"
+      - name: latest.json from every system's update files
+        if: needs.prepare.outputs.signed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          ID: ${{ needs.prepare.outputs.release-id }}
+        run: |
+          gh api --paginate "repos/$REPO/releases/$ID/assets?per_page=100" --jq '.[] | "\(.id) \(.name)"' > assets.txt
+          cut -d' ' -f2- assets.txt > names.txt
+          mkdir sigs
+          grep '\.sig$' assets.txt | while read -r asset name; do
+            gh api -H "Accept: application/octet-stream" "repos/$REPO/releases/assets/$asset" > "sigs/$name"
+          done
+          node scripts/updater-json.mjs --version "${TAG#v}" --repo "$REPO" --tag "$TAG" \
+            --assets names.txt --sigs sigs --out latest.json \
+            --notes "See https://github.com/$REPO/releases/tag/$TAG"
+          # A re-run replaces the latest.json of an earlier attempt.
+          grep ' latest\.json$' assets.txt | while read -r asset name; do
+            gh api -X DELETE "repos/$REPO/releases/assets/$asset"
+          done
+          gh api -X POST -H "Content-Type: application/json" \
+            "https://uploads.github.com/repos/$REPO/releases/$ID/assets?name=latest.json" \
+            --input latest.json --jq .name
+      - name: Publish the release
+        if: needs.prepare.outputs.signed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          ID: ${{ needs.prepare.outputs.release-id }}
+        run: |
+          gh api -X PATCH "repos/$REPO/releases/$ID" -F draft=false -f make_latest=true --jq .html_url
+          {
+            echo "### $TAG published"
+            echo
+            echo "Installed copies from now on are offered $TAG. \`latest.json\` lists:"
+            echo
+            node -e 'for (const k of Object.keys(require("./latest.json").platforms)) console.log(`- ${k}`)'
+          } >> "$GITHUB_STEP_SUMMARY"

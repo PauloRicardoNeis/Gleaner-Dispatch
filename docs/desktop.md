@@ -73,10 +73,11 @@ given the same way (see "Settings" in [service.md](service.md)), for example
 | Open Gleaner Dispatch | Shows the window. A click on the icon does the same (Windows, macOS). |
 | Pause all / Resume dispatch | Switches the dispatcher's "pause everything" on or off. The label shows the real state, read from the backend every 10 seconds and after each click; it is greyed out while no backend answers. |
 | Notifications ▸ | One tick box per kind of notification (see "Notifications"). Unticking one stops that kind; the choice is saved in `desktop-settings.json`. |
-| Check for updates… | Only there once updates are switched on (see "Updates"); today it is not shown. |
 | Start at sign-in | When ticked, the app starts when you sign in, hidden in the tray (it runs with `--hidden`, so no window opens). See "Start at sign-in". |
 | Open log folder | The app's own folder with `backend.log` and `desktop.log`. When the window shows a copy started elsewhere that keeps its logs in another folder, the folder is not opened: a message says where that copy says it is. The app opens only folders it worked out itself, never a path some program on the port names. |
 | Open config folder | The app's own folder with `plans.yaml` (same rule). |
+| Check for updates… | Asks now whether a newer version exists, and says what it found, also when it found nothing or could not ask. See "Updates". |
+| Check for updates automatically | Ticked: the app checks by itself a minute after it starts and then once a day. The choice is saved in `desktop-settings.json`. |
 | Quit Gleaner Dispatch | Stops the backend the app started, then ends the app. See "Quitting". |
 
 ## Notifications
@@ -138,7 +139,8 @@ Do not use this together with the scripts in `service/`: see [service.md](servic
 {
   "port": 8080,
   "notifications": { "runs": true, "review": true, "sources": true, "pause": true },
-  "startAtSignIn": true
+  "startAtSignIn": true,
+  "checkForUpdates": true
 }
 ```
 
@@ -146,6 +148,8 @@ Do not use this together with the scripts in `service/`: see [service.md](servic
 - `notifications`: `false` switches a kind off; anything else, or a missing key, leaves it on.
 - `startAtSignIn`: your last choice in the tray, for the record; the system's entry decides
   (see "Start at sign-in").
+- `checkForUpdates`: `false` stops the automatic check for a newer version; anything else, or a
+  missing key, leaves it on. **Check for updates…** in the tray works either way.
 
 You can edit it while the app is closed. The app writes it in one step (to a scratch file that
 then replaces it), keeps fields it does not know, and if the file is damaged it is renamed to
@@ -249,9 +253,46 @@ or on macOS 15 and later, open **System Settings → Privacy & Security**, scrol
 about Gleaner Dispatch, and click **Open Anyway**. If it still says "damaged", run
 `xattr -dr com.apple.quarantine "/Applications/Gleaner Dispatch.app"` once in Terminal.
 
-**Releases.** Pushing a tag `v<version>` (the version in `version.json`) runs the **Release**
-workflow, which builds the same installers and attaches them to a *draft* GitHub Release for that
-tag. You check the draft and publish it by hand. A tag that does not match `version.json` fails.
+## Releases
+
+One command, from a clean `main` that is up to date with GitHub:
+
+```
+node scripts/release.mjs patch      # 0.1.0 -> 0.1.1; also minor, major, or a version: 0.2.0
+```
+
+It refuses to run with uncommitted changes, on another branch, or when `main` is behind
+`origin/main`, and when the tag exists already. Otherwise it says what it will do and asks
+(`--yes` skips the question): it writes the new version to `version.json`, commits that as
+"Release <version>", tags it `v<version>`, and pushes `main` and the tag together (both or
+neither). Nothing else holds the version: `desktop/tauri.conf.json` and the backend's Gradle
+build read `version.json`.
+
+The tag starts the **Release** workflow (`.github/workflows/release.yml`):
+
+1. It checks that the tag matches `version.json` and runs the release scripts' tests
+   (`node --test scripts/release.test.mjs`).
+2. It makes one *draft* release for the tag (a re-run reuses it; a tag whose release is already
+   published is refused).
+3. It builds the installers on Windows, Linux and macOS, each uploading to that draft. With the
+   secret `TAURI_SIGNING_PRIVATE_KEY` (see "Updates"), each build also makes signed update files
+   and uploads them with their `.sig` files.
+4. Only when **all three** builds succeeded: with the key, it writes `latest.json` from the update
+   files in the release (`scripts/updater-json.mjs`), refusing if a system is missing or a
+   signature was made for another version, uploads it, and **publishes** the release. So
+   `releases/latest/download/latest.json` only ever answers with a complete release. Without the
+   key, the release keeps its installers only and stays a draft, the job's summary says so, and
+   you publish it by hand; installed copies are not offered it.
+
+If a build fails, nothing is published: the draft stays with what was uploaded. Re-run the failed
+jobs from the workflow's page (the same draft is used), or delete the draft and the tag and release
+again.
+
+Why `latest.json` is written at the end: `tauri-apps/tauri-action` can make it, but each build
+does so for its own system by reading the file already in the release, adding its entry, and
+uploading it again. Three builds finishing at the same moment can lose an entry, and the three
+also raced to create the draft. So the builds only upload (`includeUpdaterJson: false`, into the
+draft made beforehand), and one job writes the whole file once.
 
 ## Building it yourself
 
@@ -320,7 +361,8 @@ desktop/
 │  ├─ follower.rs     reads the event log and remembers where it is
 │  ├─ notify.rs       shows a notification and waits for its click
 │  ├─ sign_in.rs      the "start at sign-in" entry
-│  ├─ updates.rs      whether the updater is switched on
+│  ├─ updates.rs      whether the updater is on, when to check, whether to ask, what to report
+│  ├─ questions.rs    what Quit and an update ask before they stop the backend
 │  ├─ api.rs          the few HTTP calls the shell makes
 │  ├─ logfile.rs      the capped log files
 │  ├─ settings.rs     desktop-settings.json and desktop-state.json
@@ -337,55 +379,84 @@ says 0.0.0 on purpose; it is not the app's version.
 
 ## Updates
 
-The app can update itself with Tauri's updater, but it is **off**: two things it needs are not in
-the repository, on purpose. Until both are set, the updater is not even started and the tray has
-no **Check for updates…** item (`desktop/src/updates.rs` decides).
+The app updates itself with Tauri's updater, and it is **on**: `desktop/tauri.conf.json` has the
+public key and the address under `plugins.updater`:
 
-How it works once on: **Check for updates…** downloads a small file, `latest.json`, from an
-address you choose. It names the newest version and, per system, an update file with its
-signature. If that version is newer, the app asks; on yes it downloads the file, checks the
-signature against the public key built into the app, installs it, and restarts. A file whose
-signature does not match is refused, so whoever controls the address still cannot push
-arbitrary programs: only files signed with your private key install.
+```json
+"plugins": {
+  "updater": {
+    "pubkey": "<the content of the .key.pub file>",
+    "endpoints": ["https://github.com/PauloRicardoNeis/Gleaner-Dispatch/releases/latest/download/latest.json"],
+    "requireSignedVersion": true
+  }
+}
+```
 
-To switch it on:
+**How a check works.** The app downloads `latest.json` from that address (the newest published
+release; the repository is public, so no sign-in is needed). It names the newest version and,
+per system, an update file with its signature. If that version is newer than the running one,
+the app asks:
 
-1. **Make a key pair**, on your own computer, once:
-   `cd desktop && npx tauri signer generate -w ~/.tauri/gleaner-dispatch.key`.
-   It asks for a password (use one) and writes the private key to that file and the public key
-   to `gleaner-dispatch.key.pub`. Keep the private key out of the repository and back it up:
-   losing it means installed copies can no longer be updated, only reinstalled.
-2. **Give the private key to the release workflow**: on GitHub, Settings → Secrets and variables
-   → Actions → New repository secret, `TAURI_SIGNING_PRIVATE_KEY` with the content of the key
-   file, and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` with its password. With these set,
-   `.github/workflows/release.yml` adds `desktop/tauri.updater.json` to the build, which makes
-   the signed update files, and attaches them and `latest.json` to the draft release. Without
-   them it builds the installers only, as now.
-3. **Put the public key and the address in `desktop/tauri.conf.json`**:
+> Gleaner Dispatch 0.2.0 is ready. Install and restart?
 
-   ```json
-   "plugins": {
-     "updater": {
-       "pubkey": "<the content of gleaner-dispatch.key.pub>",
-       "endpoints": ["https://github.com/PauloRicardoNeis/Gleaner-Dispatch/releases/latest/download/latest.json"],
-       "requireSignedVersion": true
-     }
-   }
-   ```
+On **Install and restart** it downloads the file and checks its signature against the public key
+built into the app; a file whose signature does not match is refused, so whoever controls the
+address still cannot push arbitrary programs. Then, as Quit does, it stops the backend it
+started (gently, then by force after 25 seconds) and only then lets the installer replace the
+app's files, and starts again. If a run is in progress, the question says so first, because
+installing ends that run as Quit would ("A run is in progress. Installing stops the backend…",
+with **Install and stop the run** / **Not now**); if the backend does not answer whether one is,
+the question says that too. A backend the app did not start is left running. Nothing is ever
+installed without that yes.
 
-   The address above works only if the repository (or at least its releases) is public: the
-   app downloads without signing in to GitHub. For a private repository, publish `latest.json`
-   and the update files somewhere the app can reach (any static file host).
-   `requireSignedVersion` stops an old, genuinely signed release being offered as new.
-4. **Release** as in "Installers" (bump `version.json`, push a tag `v<version>`, check and
-   publish the draft). Copies installed from that version on can update to later ones; copies
-   installed before it have no key and must be updated by hand once.
+`requireSignedVersion` makes the app refuse an update file whose signature was made for another
+version than `latest.json` announces, so an old, genuinely signed file cannot be passed off as
+new. The key exists in the installed `tauri-plugin-updater` 2.14.1 (its `Config` has
+`require_signed_version`, read as `requireSignedVersion`, default false), and the Tauri CLI
+2.13.0 used to build writes the version into every signature (since 2.12.0). The plugin's other
+keys, all left at their defaults: `allowDowngrades`, `windows` (`installMode`,
+`installerArgs`), and three `dangerous…` switches for plain HTTP and bad certificates.
 
-On Windows the update runs the NSIS installer quietly; on macOS it replaces the .app; on Linux
-only the AppImage updates itself (a .deb is updated with the next .deb).
+**When it checks.**
 
-None of this was run: no key exists, no update file was ever built, and the tray item was never
-shown. What is tested is the decision to keep it off (`updates.rs`).
+- By itself a minute after the app starts (so it never slows the start), then once a day while
+  it runs. A check that fails (no network, no release yet, `latest.json` missing) says nothing:
+  it is written to `desktop.log` and tried again an hour later.
+- If you answer **Not now**, the automatic check does not ask about that version again until the
+  app is started again. A newer version is asked about at once.
+- **Check for updates…** in the tray checks now, always asks about a newer version (also one you
+  declined), and says when there is nothing new or the check failed.
+- To switch the automatic check off, untick **Check for updates automatically** in the tray, or
+  set `"checkForUpdates": false` in `desktop-settings.json` (see "Settings").
+
+The timing and the decisions are in `desktop/src/updates.rs` and the questions in
+`desktop/src/questions.rs`, both tested without a window; `app.rs` only runs them.
+
+On Windows the update runs the NSIS installer with a progress window and no questions (Tauri's
+"passive" mode), which ends the app and starts the new version. On macOS it replaces the .app.
+On Linux the AppImage replaces itself; an installed .deb is updated with the new .deb, which
+asks for your password (pkexec), since installing a .deb needs root.
+
+**The signing key.** The key pair was made once with
+`cd desktop && npx tauri signer generate -w ~/.tauri/gleaner-dispatch.key`. The private key and
+its password are the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`; with them the Release workflow adds
+`desktop/tauri.updater.json` to the build, which makes the signed update files (see
+"Releases"). Keep the private key out of the repository and backed up: losing it means
+installed copies can no longer be updated, only reinstalled. Without the secrets, releases have
+installers only, stay drafts, and are never offered to installed copies.
+
+**The first version with the key must be installed by hand.** Copies installed before it have
+no updater switched on (and no key), so they never ask. Install the first release made after
+this change from its installer once; from then on each published release is offered.
+
+**What was run.** The checking logic, the questions and the setting are unit-tested
+(`updates.rs`, `questions.rs`, `settings.rs`), the plugin's own config type reads the shipped
+config, and the code that writes `latest.json` is tested with made-up file names and signatures
+(`scripts/release.test.mjs`). **Not run, anywhere:** a real check against GitHub, downloading,
+verifying and installing an update, the restart, the question in a real window, the tray items,
+the Release workflow's new jobs, and `scripts/release.mjs` itself. None of that can be run until
+two releases with update files exist: the first to install by hand, the second to update to.
 
 ## Uninstalling
 
@@ -472,7 +543,9 @@ Linux cloud sandbox with a virtual screen; "built but never run" means exactly t
 | The tray hint notification | built but never run | built but never run | built but never run |
 | Start at sign-in: the entry is written and removed, path with spaces and accents (`sign_in` test) | run in CI | run in CI, and by me | run in CI |
 | Start at sign-in: the app really starts at sign-in, hidden | never tried | never tried | never tried |
-| Updates: off without an address and key (`updates` tests) | run in CI | run in CI, and by me | run in CI |
-| Updates: update files built, an update checked, installed, restarted | never run (no key exists, on purpose) | never run | never run |
+| Updates: the shipped config is on and read by the plugin; when to check, whether to ask, what to say (`updates`, `questions`, `settings` tests) | run on one Windows computer; next in CI | not yet run: its first run is CI's | not yet run: its first run is CI's |
+| Updates: `latest.json` written from a release's files (`scripts/release.test.mjs`, made-up files) | run on one Windows computer (Node) | first run in the Release workflow | first run in the Release workflow |
+| Updates: update files built, a real check, download, signature check, install, restart; the question and tray items in a real window | never run (needs two releases with update files) | never run | never run |
+| Release: `scripts/release.mjs`, and the Release workflow's draft, `latest.json` and publish jobs | never run (no release made yet) | never run | never run |
 | Quit with a run in progress (the question) | built but never run | built but never run | built but never run |
 | Killing the real app with a real backend | not tried | not tried (only with fakes) | not tried |
