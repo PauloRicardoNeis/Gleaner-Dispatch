@@ -43,7 +43,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEFBQzIwN0UxMzcxODRDMzcKUldRM1RCZzM0UWZDcXBOeitRVzBLdWhUcDFuMDFjMUxRV1NKYnNCYUszN3dVWlloY1VUa2Z3bTQK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDlDQjEzMTA2RTQxRjU5QzUKUldURldSL2tCakd4blBEaHl4ejFaOVJobXpIUjhvaHQvc3Rka3RYWko1LzNvZUk5elJOMGhyVWwK",
       "endpoints": [
         "https://github.com/PauloRicardoNeis/Gleaner-Dispatch/releases/latest/download/latest.json"
       ],

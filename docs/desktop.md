@@ -438,11 +438,14 @@ On Linux the AppImage replaces itself; an installed .deb is updated with the new
 asks for your password (pkexec), since installing a .deb needs root.
 
 **The signing key.** The key pair was made once with
-`cd desktop && npx tauri signer generate -w ~/.tauri/gleaner-dispatch.key`. The private key and
-its password are the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and
-`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`; with them the Release workflow adds
-`desktop/tauri.updater.json` to the build, which makes the signed update files (see
-"Releases"). Keep the private key out of the repository and backed up: losing it means
+`cd desktop && npx tauri signer generate --ci -p "" -w ~/.tauri/gleaner-dispatch.key`: no
+password, so there is none to keep in step with the key. The private key is the repository
+secret `TAURI_SIGNING_PRIVATE_KEY`, and the public key from the `.key.pub` file is
+`plugins.updater.pubkey` in `desktop/tauri.conf.json`; the two must come from the same pair.
+With the secret the Release workflow adds `desktop/tauri.updater.json` to the build, which makes
+the signed update files (see "Releases"). A key made with a password also needs the secret
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`; when that does not open the key, every build fails at
+signing. Keep the private key out of the repository and backed up: losing it means
 installed copies can no longer be updated, only reinstalled. Without the secrets, releases have
 installers only, stay drafts, and are never offered to installed copies.
 
