@@ -10,6 +10,9 @@
 //!
 //! The system's own entry is the only record: the tray's tick box reads it every time the menu
 //! is built, so switching it off by hand (in Task Manager, say) shows in the tray too.
+//!
+//! It is on by default: an installed app registers itself once, when the owner has never chosen
+//! (see [`on_by_default`]). After that only the owner changes it.
 
 use std::path::{Path, PathBuf};
 
@@ -39,6 +42,27 @@ pub fn program(exe: &Path, appimage: Option<&Path>) -> PathBuf {
     }
 }
 
+/// Whether the app should register itself without being asked. Only when:
+///
+/// - the owner never chose (`choice` is what desktop-settings.json remembers);
+/// - this is an installed app (`installed`) using its standard home. A home named by
+///   `GLEANER_HOME` is a test or a special set-up, and the entry would start the app without
+///   that variable, so on another home;
+/// - the program will still be there at the next sign-in: not on a mounted macOS disk image, nor
+///   at the temporary path macOS runs a downloaded app from until it is moved.
+pub fn on_by_default(
+    choice: Option<bool>,
+    installed: bool,
+    home_chosen_by_owner: bool,
+    program: &Path,
+) -> bool {
+    let temporary = program.starts_with("/Volumes")
+        || program
+            .components()
+            .any(|part| part.as_os_str() == "AppTranslocation");
+    choice.is_none() && installed && !home_chosen_by_owner && !temporary
+}
+
 pub struct SignIn(AutoLaunch);
 
 impl SignIn {
@@ -57,6 +81,11 @@ impl SignIn {
             .build()
             .map(SignIn)
             .map_err(|e| e.to_string())
+    }
+
+    /// The program the entry starts.
+    pub fn program(&self) -> &Path {
+        Path::new(self.0.get_app_path())
     }
 
     /// The registered entry for this app, or for another copy of it under the same name.
@@ -97,6 +126,28 @@ mod tests {
         }
         assert_eq!(program(exe, None), exe);
         assert_eq!(program(exe, Some(Path::new("relative.AppImage"))), exe);
+    }
+
+    #[test]
+    fn only_an_installed_app_whose_owner_never_chose_registers_itself() {
+        let app = Path::new("/Applications/Gleaner Dispatch.app/Contents/MacOS/gleaner-dispatch");
+        assert!(on_by_default(None, true, false, app));
+        // The owner's choice stands, either way.
+        assert!(!on_by_default(Some(false), true, false, app));
+        assert!(!on_by_default(Some(true), true, false, app));
+        // A development build, and a home named by GLEANER_HOME.
+        assert!(!on_by_default(None, false, false, app));
+        assert!(!on_by_default(None, true, true, app));
+    }
+
+    #[test]
+    fn a_program_in_a_temporary_place_does_not_register_itself() {
+        for path in [
+            "/Volumes/Gleaner Dispatch/Gleaner Dispatch.app/Contents/MacOS/gleaner-dispatch",
+            "/private/var/folders/x/T/AppTranslocation/1-2/d/Gleaner Dispatch.app/Contents/MacOS/gleaner-dispatch",
+        ] {
+            assert!(!on_by_default(None, true, false, Path::new(path)), "{path}");
+        }
     }
 
     #[test]

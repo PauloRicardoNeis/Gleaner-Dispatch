@@ -73,7 +73,7 @@ given the same way (see "Settings" in [service.md](service.md)), for example
 | Open Gleaner Dispatch | Shows the window. A click on the icon does the same (Windows, macOS). |
 | Pause all / Resume dispatch | Switches the dispatcher's "pause everything" on or off. The label shows the real state, read from the backend every 10 seconds and after each click; it is greyed out while no backend answers. |
 | Notifications ▸ | One tick box per kind of notification (see "Notifications"). Unticking one stops that kind; the choice is saved in `desktop-settings.json`. |
-| Start at sign-in | When ticked, the app starts when you sign in, hidden in the tray (it runs with `--hidden`, so no window opens). See "Start at sign-in". |
+| Start at sign-in | Ticked by default. When ticked, the app starts when you sign in, hidden in the tray (it runs with `--hidden`, so no window opens). See "Start at sign-in". |
 | Open log folder | The app's own folder with `backend.log` and `desktop.log`. When the window shows a copy started elsewhere that keeps its logs in another folder, the folder is not opened: a message says where that copy says it is. The app opens only folders it worked out itself, never a path some program on the port names. |
 | Open config folder | The app's own folder with `plans.yaml` (same rule). |
 | Check for updates… | Asks now whether a newer version exists, and says what it found, also when it found nothing or could not ask. See "Updates". |
@@ -111,7 +111,18 @@ removed and long text is cut.
 
 ## Start at sign-in
 
-The tray's **Start at sign-in** uses each system's own mechanism, for your user only, and needs
+It is **on by default**: the first time the installed app runs, it registers itself to start when
+you sign in, hidden in the tray, and a notification says so. Untick **Start at sign-in** in the
+tray to switch it off. This happens once, and also when an older version that never asked is
+updated; a choice you already made in the tray is kept. The app does not switch it on by itself:
+
+- in a development build;
+- when `GLEANER_HOME` is set (the entry would start the app without it, on the standard home);
+- when it runs from the macOS disk image, before you copy it to Applications.
+
+You can still tick it yourself in those cases.
+
+**Start at sign-in** uses each system's own mechanism, for your user only, and needs
 no administrator rights:
 
 | System | What the app registers | Where you also see or remove it |
@@ -121,8 +132,9 @@ no administrator rights:
 | Linux | `~/.config/autostart/Gleaner Dispatch.desktop` with `Exec=<path> --hidden` (for an AppImage, the AppImage file's own path) | Your desktop's "Startup applications" settings |
 
 The tick shows what the system's entry says, read again every 10 seconds, so removing the entry
-elsewhere shows in the tray. The app records your last choice in `desktop-settings.json`
-(`startAtSignIn`), but never adds the entry back by itself. If you move the app (an AppImage to
+elsewhere shows in the tray. The app records your last choice, or that it switched this on by
+default, in `desktop-settings.json` (`startAtSignIn`), and from then on never adds the entry back
+by itself. If you move the app (an AppImage to
 another folder, say), untick and tick again so the entry points at the new place.
 
 Started with `--hidden` while a copy already runs, the app does nothing. Uninstalling the app
@@ -146,8 +158,9 @@ Do not use this together with the scripts in `service/`: see [service.md](servic
 
 - `port`: the port to use when `GLEANER_PORT` is not set (default 8080).
 - `notifications`: `false` switches a kind off; anything else, or a missing key, leaves it on.
-- `startAtSignIn`: your last choice in the tray, for the record; the system's entry decides
-  (see "Start at sign-in").
+- `startAtSignIn`: your last choice in the tray, or `true` once the app switched it on by default;
+  the system's entry decides (see "Start at sign-in"). While it is missing or `null`, the installed
+  app switches it on at its next start.
 - `checkForUpdates`: `false` stops the automatic check for a newer version; anything else, or a
   missing key, leaves it on. **Check for updates…** in the tray works either way.
 
@@ -515,8 +528,8 @@ behind on purpose, so a reinstall picks up where you were. Delete it by hand to 
    Settings → System → Notifications, then look in `desktop.log` for a line
    `notification: Dispatch paused` (the app decided to show it) followed, if it failed, by
    `could not show a notification: …`.
-9. **Start at sign-in.** Tick **Start at sign-in** in the tray. Task Manager → Startup apps
-   now lists "Gleaner Dispatch" as Enabled. Sign out and in again: no window opens, the tray
+9. **Start at sign-in.** At the first start a notification says the app will start when you sign
+   in, and **Start at sign-in** in the tray is ticked. Task Manager → Startup apps lists "Gleaner Dispatch" as Enabled. Sign out and in again: no window opens, the tray
    icon appears, and the tray's first line says it is running. Untick it if you do not want it.
 10. **Start it again** from the Start menu while it runs: no second copy starts, the existing
    window comes forward.
@@ -545,6 +558,7 @@ Linux cloud sandbox with a virtual screen; "built but never run" means exactly t
 | A notification actually appears, and a click opens the right page | built but never run | never seen (no notification service under xvfb; the app logs that it could not show it) | built but never run |
 | The tray hint notification | built but never run | built but never run | built but never run |
 | Start at sign-in: the entry is written and removed, path with spaces and accents (`sign_in` test) | run in CI | run in CI, and by me | run in CI |
+| Start at sign-in: on by default, when and when not (`sign_in` unit tests; the first start of an installed app has not been tried) | run on one Windows computer; next in CI | not yet run: its first run is CI's | not yet run: its first run is CI's |
 | Start at sign-in: the app really starts at sign-in, hidden | never tried | never tried | never tried |
 | Updates: the shipped config is on and read by the plugin; when to check, whether to ask, what to say (`updates`, `questions`, `settings` tests) | run on one Windows computer; next in CI | not yet run: its first run is CI's | not yet run: its first run is CI's |
 | Updates: `latest.json` written from a release's files (`scripts/release.test.mjs`, made-up files) | run on one Windows computer (Node) | first run in the Release workflow | first run in the Release workflow |

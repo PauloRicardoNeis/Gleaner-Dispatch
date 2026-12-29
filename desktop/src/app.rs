@@ -250,6 +250,7 @@ fn setup(app: &AppHandle, args: Args, updates: bool) {
     let supervisor = Supervisor::start(config, move |phase| on_phase(&handle, phase));
     let _ = app.state::<Shell>().supervisor.set(supervisor);
     app.state::<Shell>().refresh_tray();
+    start_at_sign_in_by_default(app);
     show_sign_in(app);
     start_pause_poll(app.clone());
     start_event_follow(app.clone());
@@ -634,6 +635,45 @@ fn show_sign_in(app: &AppHandle) {
     }
 }
 
+/// Switches "Start at sign-in" on the first time an installed app runs, and says so once. The
+/// choice is saved before the entry is made: if it cannot be saved nothing is registered, since
+/// the next start would otherwise put back an entry the owner has removed.
+fn start_at_sign_in_by_default(app: &AppHandle) {
+    let shell = app.state::<Shell>();
+    let Some(entry) = &shell.sign_in else {
+        return;
+    };
+    let choice = shell.settings.lock().unwrap().start_at_sign_in;
+    let installed = !cfg!(debug_assertions);
+    if !sign_in::on_by_default(
+        choice,
+        installed,
+        shell.home.chosen_by_owner,
+        entry.program(),
+    ) {
+        return;
+    }
+    if !change_settings(app, |_, fresh| fresh.start_at_sign_in = Some(true)) {
+        return;
+    }
+    if entry.is_on().unwrap_or(false) {
+        return;
+    }
+    if let Err(e) = entry.set(true) {
+        log::warn!("could not switch start at sign-in on: {e}");
+        // Not chosen after all, so the next start tries again.
+        change_settings(app, |_, fresh| fresh.start_at_sign_in = None);
+        return;
+    }
+    log::info!("start at sign-in: on, by default");
+    notify::show(
+        &shell.identifier,
+        "Gleaner Dispatch will start when you sign in",
+        "It starts in the tray, without opening a window. To switch this off, untick \"Start at sign-in\" in the tray menu.",
+        None,
+    );
+}
+
 /// Registers the app to start at sign-in (hidden, in the tray), or removes that, and remembers
 /// the choice in desktop-settings.json.
 fn toggle_sign_in(app: &AppHandle) {
@@ -660,8 +700,9 @@ fn toggle_notifications(app: &AppHandle, kind: crate::notices::Kind) {
 
 /// Changes desktop-settings.json and shows the result in the tray. `change` gets the settings
 /// as the app knows them and a copy read afresh from the file (so a change made by hand while
-/// the app runs is not overwritten), and alters the fresh copy, which is then saved.
-fn change_settings(app: &AppHandle, change: impl FnOnce(&Settings, &mut Settings)) {
+/// the app runs is not overwritten), and alters the fresh copy, which is then saved. Returns
+/// whether it could be saved.
+fn change_settings(app: &AppHandle, change: impl FnOnce(&Settings, &mut Settings)) -> bool {
     let shell = app.state::<Shell>();
     let settings = {
         let mut settings = shell.settings.lock().unwrap();
@@ -670,12 +711,14 @@ fn change_settings(app: &AppHandle, change: impl FnOnce(&Settings, &mut Settings
         *settings = fresh;
         settings.clone()
     };
-    if let Err(e) = settings::save_settings(&shell.home.root, &settings) {
+    let saved = settings::save_settings(&shell.home.root, &settings);
+    if let Err(e) = &saved {
         log::warn!("could not save {}: {e}", settings::SETTINGS_FILE);
     }
     if let Some(tray) = shell.tray.get() {
         tray.show_settings(&settings);
     }
+    saved.is_ok()
 }
 
 /// Reads the backend's event log every little while and shows what is new as notifications.
