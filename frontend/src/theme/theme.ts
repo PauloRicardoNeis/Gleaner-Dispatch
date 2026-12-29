@@ -69,7 +69,8 @@ export const theme = createTheme({
   components: {
     Checkbox: Checkbox.extend({ vars: (theme, props) => ({ root: { "--checkbox-icon-color": checkboxIconContrast(theme, props) } }) }),
     Button: { defaultProps: { radius: "sm" } },
-    Modal: { defaultProps: { radius: "md", overlayProps: { backgroundOpacity: 0.6, blur: 2 } } },
+    // The close button is an icon alone, so it gets a name for screen readers.
+    Modal: { defaultProps: { radius: "md", overlayProps: { backgroundOpacity: 0.6, blur: 2 }, closeButtonProps: { "aria-label": "Close" } } },
   },
 });
 

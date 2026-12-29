@@ -34,8 +34,9 @@ pub struct Settings {
     pub port: Option<u16>,
     /// Kinds of notification switched off in the tray; every kind is on unless listed here.
     pub notifications_off: Vec<Kind>,
-    /// The last choice made with the tray's "Start at sign-in" (None: never chosen). The
-    /// system's own entry decides what happens at sign-in; see sign_in.rs.
+    /// The last choice made with the tray's "Start at sign-in", or true once the app switched
+    /// it on by default (None: neither yet). The system's own entry decides what happens at
+    /// sign-in; see sign_in.rs.
     pub start_at_sign_in: Option<bool>,
     /// True when the owner switched the automatic update check off (`"checkForUpdates":
     /// false`); it is on unless switched off. The tray's "Check for updates…" works either way.

@@ -372,6 +372,46 @@
         }
       }
     },
+    "/api/dispatch/mode": {
+      "post": {
+        "tags": [
+          "dispatch-controller"
+        ],
+        "operationId": "mode",
+        "parameters": [
+          {
+            "name": "X-Gleaner-Client",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/DispatchStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/collectors/claude/statusline": {
       "post": {
         "tags": [
@@ -453,6 +493,260 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/routes/{id}": {
+      "patch": {
+        "tags": [
+          "route-controller"
+        ],
+        "operationId": "patchRoute",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Gleaner-Client",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RouteChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Route"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plans/{id}": {
+      "patch": {
+        "tags": [
+          "plan-controller"
+        ],
+        "operationId": "patchPlan",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Gleaner-Client",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/executors/{id}": {
+      "patch": {
+        "tags": [
+          "route-controller"
+        ],
+        "operationId": "patchExecutor",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Gleaner-Client",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExecutorChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Executor"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/collectors/{collector}": {
+      "patch": {
+        "tags": [
+          "collectors-controller"
+        ],
+        "operationId": "switchCollector",
+        "parameters": [
+          {
+            "name": "collector",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Gleaner-Client",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SourceStatus"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/collectors/{collector}/sources/{source}": {
+      "patch": {
+        "tags": [
+          "collectors-controller"
+        ],
+        "operationId": "switchSource",
+        "parameters": [
+          {
+            "name": "collector",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Gleaner-Client",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SourceStatus"
+                  }
                 }
               }
             }
@@ -1696,6 +1990,18 @@
           }
         }
       },
+      "ModeRequest": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "mode"
+        ]
+      },
       "EstimateChanges": {
         "type": "object",
         "properties": {
@@ -1827,6 +2133,221 @@
           }
         }
       },
+      "RouteChanges": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "executorIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Executor": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "planId": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "CLAUDE_CODE",
+              "CODEX",
+              "CODEX_CLOUD",
+              "API"
+            ]
+          },
+          "location": {
+            "type": "string"
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "model": {
+            "type": "string"
+          }
+        }
+      },
+      "Route": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "executors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Executor"
+            }
+          }
+        }
+      },
+      "CautionChanges": {
+        "type": "object",
+        "properties": {
+          "percentile": {
+            "type": "number",
+            "format": "double"
+          },
+          "startReserve": {
+            "type": "number",
+            "format": "double"
+          },
+          "floor": {
+            "type": "number",
+            "format": "double"
+          },
+          "protectedHours": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "PlanChanges": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "monthlyCost": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "caution": {
+            "$ref": "#/components/schemas/CautionChanges"
+          }
+        }
+      },
+      "Caution": {
+        "type": "object",
+        "properties": {
+          "percentile": {
+            "type": "number",
+            "format": "double"
+          },
+          "startReserve": {
+            "type": "number",
+            "format": "double"
+          },
+          "floor": {
+            "type": "number",
+            "format": "double"
+          },
+          "protectedHours": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "Plan": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "monthlyCost": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "caution": {
+            "$ref": "#/components/schemas/Caution"
+          }
+        }
+      },
+      "ExecutorChanges": {
+        "type": "object",
+        "properties": {
+          "planId": {
+            "type": "string"
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "model": {
+            "type": "string"
+          }
+        }
+      },
+      "SwitchRequest": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      },
+      "SourceStatus": {
+        "type": "object",
+        "properties": {
+          "collector": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "OFF",
+              "UNKNOWN",
+              "ABSENT",
+              "WORKING",
+              "BROKEN"
+            ]
+          },
+          "lastGoodAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "brokenSince": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "failedAttempts": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lastError": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "collectorEnabled": {
+            "type": "boolean"
+          }
+        }
+      },
       "UsageWindow": {
         "type": "object",
         "properties": {
@@ -1878,50 +2399,6 @@
           },
           "source": {
             "type": "string"
-          }
-        }
-      },
-      "Caution": {
-        "type": "object",
-        "properties": {
-          "percentile": {
-            "type": "number",
-            "format": "double"
-          },
-          "startReserve": {
-            "type": "number",
-            "format": "double"
-          },
-          "floor": {
-            "type": "number",
-            "format": "double"
-          },
-          "protectedHours": {
-            "type": "number",
-            "format": "double"
-          }
-        }
-      },
-      "Plan": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "provider": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "monthlyCost": {
-            "type": "number"
-          },
-          "currency": {
-            "type": "string"
-          },
-          "caution": {
-            "$ref": "#/components/schemas/Caution"
           }
         }
       },
@@ -1987,55 +2464,6 @@
           }
         }
       },
-      "Executor": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "planId": {
-            "type": "string"
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "CLAUDE_CODE",
-              "CODEX",
-              "CODEX_CLOUD",
-              "API"
-            ]
-          },
-          "location": {
-            "type": "string"
-          },
-          "skills": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "model": {
-            "type": "string"
-          }
-        }
-      },
-      "Route": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "executors": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Executor"
-            }
-          }
-        }
-      },
       "Event": {
         "type": "object",
         "properties": {
@@ -2061,41 +2489,6 @@
             "type": "string"
           },
           "actor": {
-            "type": "string"
-          }
-        }
-      },
-      "SourceStatus": {
-        "type": "object",
-        "properties": {
-          "collector": {
-            "type": "string"
-          },
-          "source": {
-            "type": "string"
-          },
-          "state": {
-            "type": "string",
-            "enum": [
-              "UNKNOWN",
-              "ABSENT",
-              "WORKING",
-              "BROKEN"
-            ]
-          },
-          "lastGoodAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "brokenSince": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "failedAttempts": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "lastError": {
             "type": "string"
           }
         }

@@ -1,4 +1,4 @@
-/* Settings: read-only tables of collectors, plans and files. */
+/* Settings: the mode switch, and the tables of collectors, plans, routes and files with their edit forms. */
 
 .s-link {
   text-decoration: none;
@@ -76,23 +76,23 @@
   flex: none;
 }
 .s-c-prov {
-  width: 100px;
+  width: 90px;
   flex: none;
 }
 .s-c-cost {
-  width: 120px;
+  width: 110px;
   flex: none;
 }
 .s-c-win {
   flex: 1;
-  min-width: 120px;
+  min-width: 110px;
 }
 .s-c-num {
-  width: 110px;
+  width: 100px;
   flex: none;
 }
 .s-c-file {
-  width: 300px;
+  width: 280px;
   flex: none;
 }
 .s-c-holds {
@@ -100,7 +100,7 @@
   min-width: 0;
 }
 .s-c-when {
-  width: 130px;
+  width: 200px;
   flex: none;
 }
 .s-c-copy {
@@ -108,8 +108,135 @@
   flex: none;
   text-align: right;
 }
+/* The switches and the Edit buttons stay in view when a narrow window makes their table scroll sideways. */
+.s-c-switch,
+.s-c-edit {
+  flex: none;
+  position: sticky;
+  right: 0;
+  background: var(--g-page);
+}
+.s-c-switch {
+  width: 70px;
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+}
+.s-c-edit {
+  width: 64px;
+  text-align: right;
+}
+.g-th > .s-c-switch,
+.g-th > .s-c-edit {
+  background: var(--g-surf-b);
+}
+.s-c-route {
+  width: 230px;
+  flex: none;
+}
+.s-c-order {
+  flex: 1;
+  min-width: 0;
+}
+.s-c-type {
+  width: 100px;
+  flex: none;
+}
+.s-c-pays {
+  width: 130px;
+  flex: none;
+}
+.s-c-skills {
+  flex: 1;
+  min-width: 110px;
+}
+.s-c-model {
+  width: 120px;
+  flex: none;
+}
 .s-plans,
 .s-files,
-.s-collectors {
+.s-collectors,
+.s-routes {
   min-width: 760px;
+}
+.s-plans {
+  min-width: 920px;
+}
+
+/* A collector's own line: its name on the left, its switch where the sources' switches are. */
+.s-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-right: 10px;
+}
+.s-group > :last-child {
+  width: 50px;
+  flex: none;
+  position: sticky;
+  right: 10px;
+}
+.g-tr[data-off] .s-c-src,
+.g-tr[data-off] .s-c-good {
+  color: var(--g-muted);
+}
+
+/* Dispatch mode: what it is now, in a sentence, and the switch. */
+.s-mode {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 4px 20px 16px;
+}
+.s-mode-now {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+}
+.s-mode-what {
+  flex: 1;
+  min-width: 220px;
+  font-size: 13px;
+}
+.s-note {
+  margin: -6px 20px 14px;
+  font-size: 13px;
+}
+
+/* The executors of a route in the edit form, with the buttons that move them. */
+.s-order {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: order;
+  border: 1px solid var(--g-line);
+  border-radius: var(--g-r-panel);
+}
+.s-order li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 8px 0 10px;
+  font-size: 13px;
+  counter-increment: order;
+}
+.s-order li + li {
+  border-top: 1px solid var(--g-line);
+}
+.s-order li::before {
+  content: counter(order);
+  width: 14px;
+  font-family: var(--g-mono);
+  color: var(--g-muted);
+}
+/* Big enough to tap, with room between them. */
+.s-order-keys {
+  display: inline-flex;
+  gap: 6px;
+  margin-left: auto;
 }

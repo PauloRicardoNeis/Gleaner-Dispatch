@@ -129,10 +129,22 @@ refuses every launch with `runner not connected`. It is a safety net, not a mode
    and the branch it leaves. That proves the Claude Code sign-in, the allowed tools and the
    repository work on this computer.
 4. Keep every task you are not sure about at `enabled: false` or `needs_review`.
-5. Set `gleaner.dispatch.mode: live` in `application.yaml` (or start with
-   `--gleaner.dispatch.mode=live`) and restart.
+5. Switch to live on the dashboard's Settings page (**Dispatch mode**, "Switch to live…"; it
+   asks first), or with `POST /api/dispatch/mode` and the body `{"mode": "live"}`. The switch
+   counts from the next tick on, with no restart.
 6. The way back is the pause switch: "pause everything" stops new work **and** the runs that
-   are going. Setting the mode back to `dry-run` needs a restart.
+   are going. Switching back to dry run (same page, or `{"mode": "dry-run"}`) only stops new
+   runs from starting; runs that are going carry on.
+
+### Where the mode is kept
+
+`gleaner.dispatch.mode` in `application.yaml` (or `--gleaner.dispatch.mode=live`, or
+`GLEANER_DISPATCH_MODE=live`) is the mode the app **starts in**: dry run unless you set it. The
+first time you switch on the Settings page, your choice is stored in the database (the `setting`
+table, key `dispatch.mode`) and wins from then on, also after a restart and over what
+`application.yaml` says. `ModeSwitch` reads it at the start of every dispatcher pass. Each real
+switch writes a `mode` event that says who made it. To go back to "whatever application.yaml
+says", delete that row: `DELETE FROM setting WHERE key = 'dispatch.mode'`.
 
 ### What you see
 
@@ -228,11 +240,12 @@ stays paused until you resume that plan.
 | `GET /api/dispatch` | Mode, the global pause, every plan (paused, busy, budget, windows with forecasts) and the latest pass's decisions |
 | `POST /api/dispatch/pause` | Body `{"planId": "claude-max", "reason": "release week"}`; both fields optional. No `planId` (or no body) pauses everything. |
 | `POST /api/dispatch/resume` | Same body; `reason` is ignored |
+| `POST /api/dispatch/mode` | Body `{"mode": "live"}` or `{"mode": "dry-run"}`. Switches the mode from the next pass on and stores the choice (see "Where the mode is kept"). 400 for any other word. |
 | `GET /api/dispatch/decisions?since=&runId=&limit=` | Past decisions, newest first. `since` is an ISO-8601 time; `runId` keeps only the decision that started that run (one row or none); `limit` defaults to 200 (max 5000). |
 | `GET /api/tasks/{id}/estimate` | The estimate the dispatcher uses for one task: `percent`, `manualPercent`, `learned`, `runsCounted`, `averageActualPercent`, `basis`, `source` |
 | `GET /api/estimates` | The same for every task that is not removed |
 
-Pause and resume answer with the same body as `GET /api/dispatch`. An unknown plan id gives
+Pause, resume and the mode switch answer with the same body as `GET /api/dispatch`. An unknown plan id gives
 404. A parameter that breaks a rule gives 400 with a `detail` that names it, for example
 `limit must be at most 5000`.
 

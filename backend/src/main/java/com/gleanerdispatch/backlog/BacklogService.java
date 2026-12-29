@@ -33,6 +33,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.gleanerdispatch.backlog.RoutesFileReader.RouteEntry;
 import com.gleanerdispatch.backlog.RoutesFileReader.RoutesFile;
+import com.gleanerdispatch.config.ConfigFiles;
 import com.gleanerdispatch.store.EventRepository;
 import com.gleanerdispatch.store.ExecutorRepository;
 import com.gleanerdispatch.store.PlanRepository;
@@ -418,7 +419,7 @@ public class BacklogService {
         }
 
         try {
-            TaskFiles.createNew(file, yaml);
+            ConfigFiles.createNew(file, yaml);
         } catch (FileAlreadyExistsException e) {
             throw new TaskConflictException("A task with id '" + id + "' already exists.");
         } catch (IOException e) {
@@ -509,7 +510,7 @@ public class BacklogService {
                         ? withRankLine(task, text, definition.rank())
                         : yaml;
                 try {
-                    TaskFiles.replace(file, changed);
+                    ConfigFiles.replace(file, changed);
                 } catch (IOException e) {
                     throw new UncheckedIOException("Could not rewrite " + file, e);
                 }

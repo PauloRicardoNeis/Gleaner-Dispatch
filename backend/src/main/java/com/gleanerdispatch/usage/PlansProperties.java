@@ -4,8 +4,8 @@ import java.math.BigDecimal;
 import java.util.List;
 
 /**
- * The contents of config/plans.yaml: the {@code gleaner.plans} list.
- * {@link PlanSync} reads the file and copies it into the database on startup.
+ * The contents of config/plans.yaml: the {@code gleaner.plans} list, as {@link PlansFile} reads
+ * it. {@link PlanSync} copies it into the database on startup.
  */
 public record PlansProperties(List<PlanConfig> plans) {
 
@@ -25,6 +25,11 @@ public record PlansProperties(List<PlanConfig> plans) {
         public PlanConfig {
             windows = windows == null ? List.of() : windows;
             caution = caution == null ? new CautionConfig(null, null, null, null) : caution;
+        }
+
+        /** The plan as the rest of the app uses it, with the defaults filled in. */
+        public Plan toPlan() {
+            return new Plan(id, provider, name, monthlyCost, currency, caution.toCaution());
         }
     }
 

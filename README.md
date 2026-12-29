@@ -86,7 +86,8 @@ installed as real programs (`.exe`) rather than `.cmd` files: see "On Windows" i
 Nothing here has been checked against real accounts yet; these steps are that check.
 
 1. **Fix your plans.** `config/plans.yaml` lists plans, their windows and the caution settings.
-   The plan names in it are guesses.
+   The plan names in it are guesses. Names, costs and caution can also be changed on the
+   dashboard's Settings page, which writes them into the same file.
 2. **Check the automatic readings.** Start the app, wait for the first tick (10 seconds), then run
    `./gleaner collectors` and `./gleaner status`. The checklist in
    [docs/collectors.md](docs/collectors.md) covers what to do when a source says broken.
@@ -99,10 +100,10 @@ Nothing here has been checked against real accounts yet; these steps are that ch
    [docs/runner.md](docs/runner.md).
 6. **Watch the dry run.** The Runs page and `./gleaner dispatch` show what the dispatcher would
    start and why it skips the rest.
-7. **Go live** when the dry run looks sensible: set `gleaner.dispatch.mode: live` in
-   `backend/src/main/resources/application.yaml` and rebuild, or start with
-   `--gleaner.dispatch.mode=live`, or set the environment variable `GLEANER_DISPATCH_MODE=live`
-   (the way to do it when it starts at sign-in, see [docs/service.md](docs/service.md)).
+7. **Go live** when the dry run looks sensible: on the dashboard's Settings page, switch
+   **Dispatch mode** to live. The choice is stored, so it holds after a restart and when the app
+   starts at sign-in. (`gleaner.dispatch.mode` in `application.yaml` only sets the mode the app
+   starts in until you have switched once; see [docs/dispatch.md](docs/dispatch.md).)
    `./gleaner pause` or "Pause all" in the dashboard's top bar stops everything.
 
 ## Command line
@@ -149,17 +150,21 @@ Tasks filed this way wait as `needs_review` until you approve them.
 
 Settings live in `backend/src/main/resources/application.yaml`, with a comment on each. The port,
 config folder and data folder can also be set with `GLEANER_PORT`, `GLEANER_CONFIG_DIR` and
-`GLEANER_DATA_DIR`.
+`GLEANER_DATA_DIR`. What you change day to day is on the dashboard's Settings page: dry run or
+live, the collectors' switches, the plans' caution, and the routes and executors. Plans and
+routes are written into `config/plans.yaml` and `config/routes.yaml` in place (your comments
+stay); the switches are stored in the database.
 
 ## How the code is laid out
 
 ```
 backend/src/main/java/com/gleanerdispatch/
 ├─ api/          REST controllers (JSON), error responses
-├─ usage/        plans, windows, samples; reads config/plans.yaml on startup
+├─ usage/        plans, windows, samples; reads config/plans.yaml on startup, edits it for the Settings page
 ├─ forecast/     burn-rate baseline, leftover range, reserve, spendable amount
-├─ backlog/      tasks, tiers, routes, executors; reads config/routes.yaml and config/tasks/*.yaml
-├─ dispatch/     picks tasks for spare capacity (dry run by default), pause switch, run records
+├─ backlog/      tasks, tiers, routes, executors; reads and edits config/routes.yaml and config/tasks/*.yaml
+├─ config/       edits of YAML text that keep comments and layout; file writes that never leave half a file
+├─ dispatch/     picks tasks for spare capacity (dry run by default), mode and pause switches, run records
 ├─ runner/       the part that holds the sign-ins and could move to another machine
 │  ├─ collectors/  one per provider: Claude, Codex, Gemini
 │  └─ executors/   one per CLI agent: Claude Code
@@ -168,7 +173,7 @@ backend/src/main/java/com/gleanerdispatch/
 └─ cli/          the gleaner command line: an HTTP client for the API, no Spring
 backend/src/main/resources/db/migration/   database schema (Flyway)
 frontend/        React + TypeScript web dashboard; API types generated from the backend's OpenAPI
-config/          hand-edited YAML: plans.yaml, routes.yaml, tasks/
+config/          YAML you edit by hand or from the dashboard: plans.yaml, routes.yaml, tasks/
 data/            SQLite file, transcripts, worktrees, outbox (not in Git)
 docs/            to-do list and one page per part
 desktop/         the desktop app (Rust, Tauri 2): window, tray, and the backend as its child

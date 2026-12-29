@@ -38,8 +38,32 @@ Code: `backend/src/main/java/com/gleanerdispatch/runner/collectors/`. Start read
 | | | 2. `session-logs`: newest rate limits in Codex's log files | `logs` |
 
 `GET http://localhost:8080/api/collectors` shows each source's state (`UNKNOWN` before the first
-tick, `ABSENT`, `WORKING`, `BROKEN`), its last good reading time and its last error. This state is
-kept in memory, so after a restart a source that is still broken is reported once more.
+tick, `ABSENT`, `WORKING`, `BROKEN`, or `OFF` when you switched it off), its last good reading
+time and its last error. This state is kept in memory, so after a restart a source that is still
+broken is reported once more.
+
+### Switching a collector or a source off
+
+Every collector and every source has a switch on the dashboard's Settings page (**Usage
+collectors**, the **Use** column; the switch on a provider's own line is the whole collector).
+
+- A **source** that is off is skipped, and its collector tries the next one.
+- A **collector** that is off reads nothing: not on the tick, and not around runs either (see
+  below), so its plans keep their last reading and their forecasts go stale.
+
+A switch is stored in the database (the `setting` table), so it holds after a restart, and each
+move writes a `settings` event that says who made it. `application.yaml` still decides which
+collectors and sources exist at all (see "Settings" below); the page switches the ones that
+exist. A source that was broken when it was switched off is not remembered as broken: switched
+on again and still failing, it is reported once more.
+
+| Endpoint | Purpose |
+|---|---|
+| `PATCH /api/collectors/{collector}` | Body `{"enabled": false}` switches the whole collector off, `true` on again |
+| `PATCH /api/collectors/{collector}/sources/{source}` | The same for one source, e.g. `/api/collectors/claude/sources/oauth-usage` |
+
+Both answer with the same list as `GET /api/collectors`, where `enabled` is the source's own
+switch and `collectorEnabled` its collector's. An unknown collector or source gives 404.
 
 ### Readings between ticks
 
@@ -335,6 +359,9 @@ code (never Google's free text). Unless you have a paid Code Assist project to s
 
 In `backend/src/main/resources/application.yaml`, under `gleaner.collectors`. Each can also be set
 with an environment variable, e.g. `GLEANER_COLLECTORS_CODEX_BINARY=/opt/codex/bin/codex`.
+These are read on startup. A collector or source that is `false` here does not exist in the
+running app, so it is not on the Settings page either; to switch one off and on without a
+restart, leave it `true` here and use the page (see "Switching a collector or a source off").
 
 | Key | Default | Meaning |
 |---|---|---|

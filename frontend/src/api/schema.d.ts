@@ -161,6 +161,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dispatch/mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["mode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/collectors/claude/statusline": {
         parameters: {
             query?: never;
@@ -191,6 +207,86 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["patch"];
+        trace?: never;
+    };
+    "/api/routes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["patchRoute"];
+        trace?: never;
+    };
+    "/api/plans/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["patchPlan"];
+        trace?: never;
+    };
+    "/api/executors/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["patchExecutor"];
+        trace?: never;
+    };
+    "/api/collectors/{collector}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["switchCollector"];
+        trace?: never;
+    };
+    "/api/collectors/{collector}/sources/{source}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["switchSource"];
         trace?: never;
     };
     "/api/usage/windows": {
@@ -709,6 +805,9 @@ export interface components {
             note?: string;
             forecast?: components["schemas"]["Forecast"];
         };
+        ModeRequest: {
+            mode: string;
+        };
         EstimateChanges: {
             /** Format: double */
             costPercent?: number | null;
@@ -738,6 +837,81 @@ export interface components {
             repo?: string | null;
             baseBranch?: string | null;
         };
+        RouteChanges: {
+            name?: string;
+            executorIds?: string[];
+        };
+        Executor: {
+            id?: string;
+            planId?: string;
+            /** @enum {string} */
+            type?: "CLAUDE_CODE" | "CODEX" | "CODEX_CLOUD" | "API";
+            location?: string;
+            skills?: string[];
+            model?: string;
+        };
+        Route: {
+            id?: string;
+            name?: string;
+            executors?: components["schemas"]["Executor"][];
+        };
+        CautionChanges: {
+            /** Format: double */
+            percentile?: number;
+            /** Format: double */
+            startReserve?: number;
+            /** Format: double */
+            floor?: number;
+            /** Format: double */
+            protectedHours?: number;
+        };
+        PlanChanges: {
+            name?: string;
+            monthlyCost?: number;
+            currency?: string;
+            caution?: components["schemas"]["CautionChanges"];
+        };
+        Caution: {
+            /** Format: double */
+            percentile?: number;
+            /** Format: double */
+            startReserve?: number;
+            /** Format: double */
+            floor?: number;
+            /** Format: double */
+            protectedHours?: number;
+        };
+        Plan: {
+            id?: string;
+            provider?: string;
+            name?: string;
+            monthlyCost?: number;
+            currency?: string;
+            caution?: components["schemas"]["Caution"];
+        };
+        ExecutorChanges: {
+            planId?: string;
+            skills?: string[];
+            model?: string;
+        };
+        SwitchRequest: {
+            enabled: boolean;
+        };
+        SourceStatus: {
+            collector?: string;
+            source?: string;
+            /** @enum {string} */
+            state?: "OFF" | "UNKNOWN" | "ABSENT" | "WORKING" | "BROKEN";
+            /** Format: date-time */
+            lastGoodAt?: string;
+            /** Format: date-time */
+            brokenSince?: string;
+            /** Format: int32 */
+            failedAttempts?: number;
+            lastError?: string;
+            enabled?: boolean;
+            collectorEnabled?: boolean;
+        };
         UsageWindow: {
             id?: string;
             planId?: string;
@@ -760,24 +934,6 @@ export interface components {
             basis?: string;
             source?: string;
         };
-        Caution: {
-            /** Format: double */
-            percentile?: number;
-            /** Format: double */
-            startReserve?: number;
-            /** Format: double */
-            floor?: number;
-            /** Format: double */
-            protectedHours?: number;
-        };
-        Plan: {
-            id?: string;
-            provider?: string;
-            name?: string;
-            monthlyCost?: number;
-            currency?: string;
-            caution?: components["schemas"]["Caution"];
-        };
         PlanStatus: {
             plan?: components["schemas"]["Plan"];
             windows?: components["schemas"]["WindowStatus"][];
@@ -799,20 +955,6 @@ export interface components {
             latest?: components["schemas"]["UsageSample"];
             forecast?: components["schemas"]["Forecast"];
         };
-        Executor: {
-            id?: string;
-            planId?: string;
-            /** @enum {string} */
-            type?: "CLAUDE_CODE" | "CODEX" | "CODEX_CLOUD" | "API";
-            location?: string;
-            skills?: string[];
-            model?: string;
-        };
-        Route: {
-            id?: string;
-            name?: string;
-            executors?: components["schemas"]["Executor"][];
-        };
         Event: {
             /** Format: int64 */
             id?: number;
@@ -824,19 +966,6 @@ export interface components {
             runId?: number;
             taskId?: string;
             actor?: string;
-        };
-        SourceStatus: {
-            collector?: string;
-            source?: string;
-            /** @enum {string} */
-            state?: "UNKNOWN" | "ABSENT" | "WORKING" | "BROKEN";
-            /** Format: date-time */
-            lastGoodAt?: string;
-            /** Format: date-time */
-            brokenSince?: string;
-            /** Format: int32 */
-            failedAttempts?: number;
-            lastError?: string;
         };
     };
     responses: never;
@@ -1106,6 +1235,32 @@ export interface operations {
             };
         };
     };
+    mode: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Gleaner-Client"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["DispatchStatus"];
+                };
+            };
+        };
+    };
     claudeStatusLine: {
         parameters: {
             query?: never;
@@ -1170,6 +1325,147 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["Task"];
+                };
+            };
+        };
+    };
+    patchRoute: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Gleaner-Client"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RouteChanges"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Route"];
+                };
+            };
+        };
+    };
+    patchPlan: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Gleaner-Client"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanChanges"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Plan"];
+                };
+            };
+        };
+    };
+    patchExecutor: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Gleaner-Client"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExecutorChanges"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Executor"];
+                };
+            };
+        };
+    };
+    switchCollector: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Gleaner-Client"?: string;
+            };
+            path: {
+                collector: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SwitchRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["SourceStatus"][];
+                };
+            };
+        };
+    };
+    switchSource: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Gleaner-Client"?: string;
+            };
+            path: {
+                collector: string;
+                source: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SwitchRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["SourceStatus"][];
                 };
             };
         };

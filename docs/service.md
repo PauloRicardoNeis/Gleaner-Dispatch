@@ -14,7 +14,8 @@ The scripts are in `service/`, one folder per system:
 | macOS | A launchd agent | `service/macos/com.gleanerdispatch.plist` | **No**: a template written from the launchd documentation |
 
 If you use the desktop app ([desktop.md](desktop.md)), you do not need these scripts: the app
-can start at sign-in itself (tray → **Start at sign-in**). Use one or the other, not both. If
+starts at sign-in itself, by default (tray → **Start at sign-in**). Use one or the other, not both:
+to keep these scripts, untick it in the tray. If
 both start anyway, whichever reaches the port first runs the backend. When it is the copy these
 scripts started, the desktop app shows it ("Attached to the copy on port 8080 (started
 elsewhere)" in the tray) and never stops it. When the app's own backend got there first, the

@@ -45,6 +45,18 @@ export function usePauseChange() {
   });
 }
 
+/** POST /api/dispatch/mode: dry run or live. The answer is the new dispatch state, shown at once. */
+export function useModeChange() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (mode: "live" | "dry-run") => unwrap(await api.POST("/api/dispatch/mode", { body: { mode } })),
+    onSuccess: (status) => {
+      queryClient.setQueryData(["dispatch"], status);
+      return queryClient.invalidateQueries({ queryKey: ["events"] });
+    },
+  });
+}
+
 /**
  * GET /api/dispatch/decisions?runId=: the dispatcher decision that started this run, or undefined
  * when none names it (see whyNow in lib/dispatch.ts). The answer never changes, so it is not reloaded.

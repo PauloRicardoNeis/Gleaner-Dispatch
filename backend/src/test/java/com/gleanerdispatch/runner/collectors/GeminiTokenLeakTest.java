@@ -49,6 +49,9 @@ class GeminiTokenLeakTest {
     @Autowired
     EventRepository events;
 
+    @Autowired
+    CollectorSwitches switches;
+
     @TempDir
     Path temp;
 
@@ -74,7 +77,7 @@ class GeminiTokenLeakTest {
             // The test plan's provider is anthropic; the collector only tries its sources for a provider with a plan.
             String name = "gemini-leak-" + UUID.randomUUID();
             ProviderCollector collector = new ProviderCollector(name, "anthropic", List.of(source), plans, windows,
-                    events, Clock.systemUTC());
+                    events, switches, Clock.systemUTC());
 
             assertThatThrownBy(source::read).isInstanceOf(SourceException.class)
                     .hasMessage("Gemini retrieveUserQuota answered HTTP 500 (INTERNAL).");

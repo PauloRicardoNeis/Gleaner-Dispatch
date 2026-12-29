@@ -9,7 +9,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * The {@code gleaner.dispatch} block of application.yaml. Every setting has a default, so the
  * block can be left out entirely.
  *
- * @param mode                    {@code dry-run} (write down what would run, start nothing) or {@code live}
+ * @param mode                    {@code dry-run} (write down what would run, start nothing) or {@code live}:
+ *                                the mode the app starts in until the owner switches it (see {@link ModeSwitch})
  * @param shortWindowMinSpendable a plan's shorter windows (the 5-hour cap inside the weekly one)
  *                                must each have at least this much spendable, in percent of that
  *                                window, or the plan gets no work

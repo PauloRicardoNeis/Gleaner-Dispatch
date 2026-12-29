@@ -10,7 +10,7 @@ talks to the backend's JSON API. It has five pages, built from the UI design spe
 | **Plans** | `/plans` | Why is this much ripe? (usage and forecast per plan) |
 | **Backlog** | `/backlog` | What is queued, in what order, and where will it run? |
 | **Runs** | `/runs`, `/runs/:id` | What did the dispatcher do, and what did it cost? |
-| **Settings** | `/settings` | What the app loaded from the config files (read only) |
+| **Settings** | `/settings` | How is the app set up, and how do I change it? |
 
 The top bar of every page has the command search (⌘K or Ctrl+K), the dry-run indicator and
 Pause all. Every page also works on a phone: the panes stack, filters become chips, details open
@@ -158,6 +158,21 @@ frontend/
 
 For a new endpoint: regenerate the API types, add a hook to `src/api/queries.ts` (or
 `dispatchQueries.ts`), use it in the page.
+
+## The Settings page
+
+Everything on it can be changed there; each section is a file in `src/pages/settings/`:
+
+| Section | What you change | Where it goes |
+| --- | --- | --- |
+| Dispatch mode | Dry run or live. Switching to live asks first. | `POST /api/dispatch/mode`; stored in the database |
+| Usage collectors | A switch per collector and per source | `PATCH /api/collectors/…`; stored in the database |
+| Plans and caution | A plan's name, cost and the four caution settings | `PATCH /api/plans/{id}`; written into `config/plans.yaml` |
+| Routes and executors | A route's name and executor order; an executor's plan, skills and model | `PATCH /api/routes/{id}`, `/api/executors/{id}`; written into `config/routes.yaml` |
+
+The backend edits the YAML files in place, so comments and layout stay as they are. A form sends
+only what changed (`src/lib/settings.ts` works that out and checks the values first), and shows
+the backend's own sentence when it refuses, for example when a file has a mistake.
 
 ## Refresh rates
 

@@ -55,7 +55,8 @@ All amounts are percent of the window.
    - Frames with holes (a missed tick, the gap at a reset) count if at least 80% is covered.
    - Every leftover is clamped to between 0 and `100 - used`.
 
-6. **Apply the plan's caution** (`SpendableRule`, settings from `caution:` in `config/plans.yaml`).
+6. **Apply the plan's caution** (`SpendableRule`, settings from `caution:` in `config/plans.yaml`;
+   the dashboard's Settings page changes them, see "Changing a plan's caution").
 
    ```
    reserve(t)   = floor + (start reserve - floor) x hours to reset / window hours
@@ -70,6 +71,24 @@ All amounts are percent of the window.
 
 `ForecastCalculator` runs steps 3 to 6 and adds the safety rules below. `ForecastService`
 loads the readings, stores the result in the `forecast` table, and scores old forecasts.
+
+## Changing a plan's caution
+
+The four settings can be changed in `config/plans.yaml` by hand (read on the next start), or
+while the app runs: on the dashboard's Settings page (**Plans and caution**, Edit), or with
+
+```bash
+curl -X PATCH localhost:8080/api/plans/claude-max -H 'Content-Type: application/json' \
+  -d '{"caution": {"startReserve": 15, "floor": 5}}'
+```
+
+The body holds only what is to change: `name`, `monthlyCost`, `currency`, and under `caution`
+any of `percentile`, `startReserve`, `floor` (0 to 100) and `protectedHours` (0 or more). The
+new values are written into `plans.yaml` in place (comments and the rest of the file stay as
+they are), the forecasts are worked out again at once, and a `settings` event says what changed
+and who changed it. A plan's id, provider and windows are changed in the file only. 400 for a
+value that is not allowed, 404 for an unknown plan, 409 when `plans.yaml` has a mistake or the
+plan is written in a way that cannot be changed safely; nothing is written then.
 
 ## When nothing is spendable
 

@@ -148,6 +148,21 @@ function buildState(start: number) {
     return out;
   };
 
+  const executors: Json[] = [
+    { id: "claude-code-local", planId: "claude-max", type: "CLAUDE_CODE", location: "local", skills: ["code", "chat"] },
+    { id: "codex-local", planId: "chatgpt-plus", type: "CODEX", location: "local", skills: ["code", "chat"] },
+  ];
+  const executor = (id: string): Json => executors.find((e) => e.id === id)!;
+  const source = (collector: string, name: string, state: string, extra: Json): Json => ({
+    collector,
+    source: name,
+    state,
+    failedAttempts: 0,
+    enabled: true,
+    collectorEnabled: true,
+    ...extra,
+  });
+
   return {
     tick,
     plans,
@@ -158,11 +173,12 @@ function buildState(start: number) {
     tasks,
     estimates,
     runs,
+    executors,
     routes: [
-      { id: "code-default", name: "Code tasks", executors: [{ id: "codex-local", planId: "chatgpt-plus", type: "CODEX", location: "local", skills: ["code", "chat"] }, { id: "claude-code-local", planId: "claude-max", type: "CLAUDE_CODE", location: "local", skills: ["code", "chat"] }] },
-      { id: "chat-default", name: "Chat tasks", executors: [{ id: "codex-local", planId: "chatgpt-plus", type: "CODEX", location: "local", skills: ["code", "chat"] }, { id: "claude-code-local", planId: "claude-max", type: "CLAUDE_CODE", location: "local", skills: ["code", "chat"] }] },
-      { id: "claude-first", name: "Claude first", executors: [{ id: "claude-code-local", planId: "claude-max", type: "CLAUDE_CODE", location: "local", skills: ["code", "chat"] }] },
-    ],
+      { id: "code-default", name: "Code tasks", executors: [executor("codex-local"), executor("claude-code-local")] },
+      { id: "chat-default", name: "Chat tasks", executors: [executor("codex-local"), executor("claude-code-local")] },
+      { id: "claude-first", name: "Claude first", executors: [executor("claude-code-local")] },
+    ] as Json[],
     windows: [
       { id: "chatgpt-plus.five_hour", planId: "chatgpt-plus", kind: "five_hour", lengthMinutes: 300 },
       { id: "chatgpt-plus.seven_day", planId: "chatgpt-plus", kind: "seven_day", lengthMinutes: 10080 },
@@ -178,11 +194,11 @@ function buildState(start: number) {
       "google.daily": samples("google.daily", 20, 5 * HOUR).slice(-3),
     } as Record<string, Json[]>,
     collectors: [
-      { collector: "claude", source: "oauth-usage", state: "WORKING", lastGoodAt: iso(tick), failedAttempts: 0 },
-      { collector: "claude", source: "manual", state: "WORKING", lastGoodAt: iso(start - DAY), failedAttempts: 0 },
-      { collector: "codex", source: "app-server", state: "BROKEN", lastGoodAt: iso(start - 7 * HOUR), brokenSince: iso(start - 6 * HOUR), failedAttempts: 24, lastError: "sign-in expired, sign in to Codex again" },
-      { collector: "codex", source: "session-logs", state: "WORKING", lastGoodAt: iso(tick), failedAttempts: 0 },
-      { collector: "google", source: "manual", state: "WORKING", lastGoodAt: iso(start - 40 * MIN), failedAttempts: 0 },
+      source("claude", "oauth-usage", "WORKING", { lastGoodAt: iso(tick) }),
+      source("claude", "manual", "WORKING", { lastGoodAt: iso(start - DAY) }),
+      source("codex", "app-server", "BROKEN", { lastGoodAt: iso(start - 7 * HOUR), brokenSince: iso(start - 6 * HOUR), failedAttempts: 24, lastError: "sign-in expired, sign in to Codex again" }),
+      source("codex", "session-logs", "WORKING", { lastGoodAt: iso(tick) }),
+      source("google", "manual", "WORKING", { lastGoodAt: iso(start - 40 * MIN) }),
     ],
     events: [
       { id: 1, at: iso(tick), type: "tick", message: "Tick: 3 collectors, 4 samples" },
@@ -200,6 +216,13 @@ function buildState(start: number) {
 
 type State = ReturnType<typeof buildState>;
 
+/** The sources as the backend lists them: one that is switched off (itself or its collector) says so and no more. */
+function collectorsNow(state: State): Json[] {
+  return state.collectors.map((c) =>
+    c.enabled === true && c.collectorEnabled === true ? c : { ...c, state: "OFF", brokenSince: undefined, failedAttempts: 0, lastError: undefined },
+  );
+}
+
 function handle(state: State, method: string, path: string, query: URLSearchParams, body: Json): [number, unknown] | null {
   const find = (id: string) => state.tasks.find((t) => t.id === id);
   let m: RegExpMatchArray | null;
@@ -213,9 +236,10 @@ function handle(state: State, method: string, path: string, query: URLSearchPara
     if (path === "/api/tasks") return [200, state.tasks.filter((t) => t.status !== "REMOVED")];
     if (path === "/api/estimates") return [200, state.estimates];
     if (path === "/api/routes") return [200, state.routes];
+    if (path === "/api/executors") return [200, state.executors];
     if (path === "/api/runs") return [200, state.runs];
     if (path === "/api/usage/windows") return [200, state.windows];
-    if (path === "/api/collectors") return [200, state.collectors];
+    if (path === "/api/collectors") return [200, collectorsNow(state)];
     if (path === "/api/events") return [200, state.events];
     if (path === "/api/forecasts") return [200, []];
     if ((m = path.match(/^\/api\/usage\/windows\/([^/]+)\/samples$/))) {
@@ -246,6 +270,66 @@ function handle(state: State, method: string, path: string, query: URLSearchPara
         state.dispatch.paused = pause;
       }
       return [200, state.dispatch];
+    }
+    if (path === "/api/dispatch/mode") {
+      const mode = String(body.mode ?? "").toUpperCase().replace("-", "_");
+      if (mode !== "LIVE" && mode !== "DRY_RUN") return [400, { detail: `mode must be one of dry_run, live, got '${String(body.mode)}'` }];
+      state.dispatch.mode = mode;
+      return [200, state.dispatch];
+    }
+    if ((m = path.match(/^\/api\/plans\/([^/]+)$/)) && method === "PATCH") {
+      const id = decodeURIComponent(m[1]!);
+      const plan = state.plans.map((p) => p.plan as Json).find((p) => p.id === id);
+      if (plan == null) return [404, { detail: `Unknown plan '${id}'` }];
+      for (const key of ["name", "monthlyCost", "currency"]) {
+        if (body[key] != null) plan[key] = body[key];
+      }
+      plan.caution = { ...(plan.caution as Json), ...(body.caution as Json | undefined) };
+      const dispatched = state.dispatch.plans.find((p) => p.planId === id);
+      if (dispatched != null) dispatched.name = plan.name;
+      return [200, plan];
+    }
+    if ((m = path.match(/^\/api\/routes\/([^/]+)$/)) && method === "PATCH") {
+      const id = decodeURIComponent(m[1]!);
+      const route = state.routes.find((r) => r.id === id);
+      if (route == null) return [404, { detail: `Unknown route '${id}'. Routes are defined in config/routes.yaml.` }];
+      if (body.name != null) route.name = body.name;
+      if (Array.isArray(body.executorIds)) {
+        const unknown = body.executorIds.filter((e) => !state.executors.some((known) => known.id === e));
+        if (unknown.length > 0) return [400, { detail: `route '${id}' lists unknown executor(s) [${unknown.join(", ")}]` }];
+        if (body.executorIds.length === 0) return [400, { detail: `route '${id}' needs at least one executor` }];
+        // The same objects as in state.executors, so an edit of an executor shows in its routes too.
+        route.executors = body.executorIds.map((e) => state.executors.find((known) => known.id === e)!);
+      }
+      return [200, route];
+    }
+    if ((m = path.match(/^\/api\/executors\/([^/]+)$/)) && method === "PATCH") {
+      const id = decodeURIComponent(m[1]!);
+      const found = state.executors.find((e) => e.id === id);
+      if (found == null) return [404, { detail: `Unknown executor '${id}'. Executors are defined in config/routes.yaml.` }];
+      if (body.planId != null) {
+        if (!state.plans.some((p) => (p.plan as Json).id === body.planId)) return [400, { detail: `executor '${id}' uses plan '${String(body.planId)}', which is not in plans.yaml` }];
+        found.planId = body.planId;
+      }
+      if (Array.isArray(body.skills)) found.skills = body.skills;
+      // An empty model goes back to the tool's default.
+      if (body.model === "") delete found.model;
+      else if (body.model != null) found.model = body.model;
+      return [200, found];
+    }
+    if ((m = path.match(/^\/api\/collectors\/([^/]+)(?:\/sources\/([^/]+))?$/)) && method === "PATCH") {
+      const collector = decodeURIComponent(m[1]!);
+      const sources = state.collectors.filter((c) => c.collector === collector);
+      if (sources.length === 0) return [404, { detail: `Unknown collector '${collector}'. GET /api/collectors lists the ones this app has.` }];
+      const on = body.enabled === true;
+      if (m[2] == null) {
+        for (const each of sources) each.collectorEnabled = on;
+      } else {
+        const one = sources.find((c) => c.source === decodeURIComponent(m![2]!));
+        if (one == null) return [404, { detail: `Collector '${collector}' has no source '${decodeURIComponent(m[2])}'.` }];
+        one.enabled = on;
+      }
+      return [200, collectorsNow(state)];
     }
     if (path === "/api/usage/samples") {
       const windowId = String(body.windowId);
