@@ -4,10 +4,7 @@ import java.time.Instant;
 import java.util.List;
 
 import org.springframework.format.annotation.DateTimeFormat;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ProblemDetail;
 import org.springframework.validation.annotation.Validated;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -15,18 +12,22 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.gleanerdispatch.backlog.EnumText;
 import com.gleanerdispatch.dispatch.DispatchDecision;
+import com.gleanerdispatch.dispatch.DispatchMode;
 import com.gleanerdispatch.dispatch.DispatchService;
 import com.gleanerdispatch.dispatch.DispatchStatus;
+import com.gleanerdispatch.dispatch.ModeSwitch;
 import com.gleanerdispatch.dispatch.PauseService;
-import com.gleanerdispatch.dispatch.UnknownPlanException;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
 
 /**
- * The dispatcher's view and the kill switch: what it would run (or ran) and why, plus pause
- * and resume for everything or for one plan.
+ * The dispatcher's view and its switches: what it would run (or ran) and why, pause and resume
+ * for everything or for one plan, and dry run or live.
  */
 @RestController
 @Validated
@@ -41,12 +42,22 @@ public class DispatchController {
     public record PauseRequest(String planId, String reason) {
     }
 
+    /**
+     * Body of POST /api/dispatch/mode.
+     *
+     * @param mode {@code dry-run} or {@code live}, in any letter case; {@code dry_run} works too
+     */
+    public record ModeRequest(@NotBlank String mode) {
+    }
+
     private final DispatchService dispatch;
     private final PauseService pauses;
+    private final ModeSwitch modeSwitch;
 
-    public DispatchController(DispatchService dispatch, PauseService pauses) {
+    public DispatchController(DispatchService dispatch, PauseService pauses, ModeSwitch modeSwitch) {
         this.dispatch = dispatch;
         this.pauses = pauses;
+        this.modeSwitch = modeSwitch;
     }
 
     /** Mode, pauses, each plan's budget with the forecasts behind it, and the latest pass's decisions. */
@@ -84,6 +95,19 @@ public class DispatchController {
     }
 
     /**
+     * Switches between dry run and live. The choice is stored, so it holds after a restart, and
+     * counts from the next dispatcher pass on. In live mode the dispatcher starts real agents
+     * that spend real quota. Switching back to dry run starts nothing new but does not stop
+     * runs that are going: pause for that. Returns the new state.
+     */
+    @PostMapping("/api/dispatch/mode")
+    public DispatchStatus mode(@Valid @RequestBody ModeRequest request,
+            @RequestHeader(name = Client.HEADER, required = false) String client) {
+        modeSwitch.change(EnumText.parse(DispatchMode.class, request.mode(), "mode"), Client.name(client));
+        return dispatch.status();
+    }
+
+    /**
      * Past decisions, newest first, optionally only those made at or after {@code since}.
      * With {@code runId}, only the decision that started that run: one entry, or none for a run
      * started by hand, before decisions recorded their run, or whose decision is too old to keep.
@@ -98,10 +122,5 @@ public class DispatchController {
 
     private static boolean names(PauseRequest request) {
         return request != null && request.planId() != null && !request.planId().isBlank();
-    }
-
-    @ExceptionHandler(UnknownPlanException.class)
-    ProblemDetail unknownPlan(UnknownPlanException e) {
-        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
     }
 }

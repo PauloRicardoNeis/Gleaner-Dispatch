@@ -37,7 +37,9 @@ import com.gleanerdispatch.usage.Plan;
  * the end of every tick: it works out each plan's budget from the forecasts
  * ({@link PlanBudgetRule}), asks the backlog for candidates, lets {@link DispatchDecider}
  * pick, and stores every decision. In dry-run mode (the default) that is all; in live mode
- * the picked tasks go to the {@link RunLauncher}, which starts a run on the runner. A task's
+ * the picked tasks go to the {@link RunLauncher}, which starts a run on the runner. The mode is
+ * read at the start of every pass, so a switch on the Settings page ({@link ModeSwitch}) counts
+ * from the next pass on. A task's
  * cost is the estimate from {@link EstimateService}: the owner's guess, refined from what
  * past runs really cost. docs/dispatch.md explains the rules.
  */
@@ -50,6 +52,7 @@ public class DispatchService {
     private static final String EVENT_TYPE = "dispatch";
 
     private final DispatchProperties settings;
+    private final ModeSwitch modeSwitch;
     private final PauseService pauses;
     private final BacklogService backlog;
     private final ForecastService forecasts;
@@ -62,12 +65,13 @@ public class DispatchService {
     private final Duration forecastFreshFor;
     private final Clock clock;
 
-    public DispatchService(DispatchProperties settings, PauseService pauses, BacklogService backlog,
+    public DispatchService(DispatchProperties settings, ModeSwitch modeSwitch, PauseService pauses, BacklogService backlog,
             ForecastService forecasts, PlanRepository plans, UsageWindowRepository windows,
             DispatchDecisionRepository decisions, EventRepository events, ObjectProvider<RunLauncher> launcher,
             EstimateService estimates, ForecastProperties forecastSettings,
             @Value("${gleaner.scheduler.tick-interval}") Duration tickInterval, Clock clock) {
         this.settings = settings;
+        this.modeSwitch = modeSwitch;
         this.pauses = pauses;
         this.backlog = backlog;
         this.forecasts = forecasts;
@@ -99,7 +103,7 @@ public class DispatchService {
 
     private List<DispatchDecision> runPass() {
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
-        DispatchMode mode = settings.mode();
+        DispatchMode mode = modeSwitch.current();
         List<DispatchDecision> previous = decisions.findLatestTick();
         long tick = decisions.nextTick();
 
@@ -240,7 +244,7 @@ public class DispatchService {
     // ---------------------------------------------------------------- reading
 
     public DispatchMode mode() {
-        return settings.mode();
+        return modeSwitch.current();
     }
 
     /**

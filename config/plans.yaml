@@ -1,4 +1,6 @@
-# Your AI plans and the usage windows each one has. Edited by hand; the backend reads it on startup.
+# Your AI plans and the usage windows each one has. Edited by hand (the backend reads it on startup)
+# or on the dashboard's Settings page, which changes a plan's name, cost and caution in place and
+# leaves these comments alone.
 # Window ids are "<plan id>.<kind>", e.g. claude-max.five_hour. Use them when posting samples.
 # Plan names are guesses from the spec; fix them to match your real subscriptions.
 #

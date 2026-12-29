@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import com.gleanerdispatch.store.EventRepository;
 import com.gleanerdispatch.store.PauseRepository;
 import com.gleanerdispatch.store.PlanRepository;
+import com.gleanerdispatch.usage.UnknownPlanException;
 
 /**
  * The kill switch: pause everything, or one plan. A pause does two things. It stops the

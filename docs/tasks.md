@@ -224,6 +224,18 @@ routes:
 | `routes[].name` | text | the id | Label for lists. |
 | `routes[].executors` | list of executor ids | required, at least one | Order in which executors are tried. |
 
+### Changing it on the dashboard
+
+The Settings page (**Routes and executors**) edits this file for you: a route's name and the
+executors it tries, in order, and an executor's plan, skills and model. So does the API
+(`PATCH /api/routes/{id}`, `PATCH /api/executors/{id}`, see "The API"). An edit changes only the
+values that differ, in their place: comments, blank lines and the way each list is written stay
+as they are. It counts from the next dispatcher pass on, and writes a `settings` event.
+
+Ids, an executor's `type` and `location`, and adding or removing routes and executors are done
+in the file by hand. A file that has a mistake is never overwritten: the edit is refused (409)
+until you fix it.
+
 An executor on an unknown plan, or a route that lists an unknown executor, is skipped with a
 `config_error` event; the rest of the file still loads. An executor or route that is deleted
 from the file is switched off, not deleted from the database. A task whose route is gone stays
@@ -249,6 +261,8 @@ an ISO-8601 duration (`PT168H` for `7d`).
 | `PATCH /api/tasks/{id}` | Edit a task: the body holds only the fields to change, see "Editing a task" below. Rewrites the task's file. |
 | `GET /api/routes` | Routes with their executors in order |
 | `GET /api/executors` | Executors |
+| `PATCH /api/routes/{id}` | Edit a route in `routes.yaml`: `{"name": "Code", "executorIds": ["codex-local", "claude-code-local"]}`, either field alone is fine. The list replaces the route's executors, in that order. 400 for no executor, one listed twice or one that does not exist. |
+| `PATCH /api/executors/{id}` | Edit an executor in `routes.yaml`: `{"planId": "claude-max", "skills": ["code", "chat"], "model": "some-model"}`, any of them alone is fine. An empty `skills` list means "anything"; an empty `model` goes back to the tool's default. 400 for an unknown plan or task kind. |
 
 File a task (this is what another agent sends):
 

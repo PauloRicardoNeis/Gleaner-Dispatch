@@ -1,4 +1,4 @@
-package com.gleanerdispatch.dispatch;
+package com.gleanerdispatch.usage;
 
 /** Thrown when a plan id is not in config/plans.yaml. The API answers 404. */
 public class UnknownPlanException extends RuntimeException {

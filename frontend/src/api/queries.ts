@@ -4,7 +4,7 @@
 // 60 seconds (set once in main.tsx). Pages call these hooks instead of calling fetch themselves.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "./client";
-import type { Forecast, SampleRequest, TaskChanges, TaskEdit, TaskRequest, UsageSample } from "./client";
+import type { ExecutorChanges, Forecast, PlanChanges, RouteChanges, SampleRequest, TaskChanges, TaskEdit, TaskRequest, UsageSample } from "./client";
 
 /** GET /api/status: every plan, its windows, the latest reading of each, the last tick. */
 export function useStatus() {
@@ -103,11 +103,87 @@ export function useRoutes() {
   });
 }
 
-/** GET /api/collectors: how each usage source is doing. Empty until the first tick. */
+/** GET /api/executors: the executors of config/routes.yaml, also those no route uses. */
+export function useExecutors() {
+  return useQuery({
+    queryKey: ["executors"],
+    queryFn: async () => unwrap(await api.GET("/api/executors")),
+  });
+}
+
+/** PATCH /api/routes/{id} or /api/executors/{id} (the backend edits routes.yaml), then reload what routes decide. */
+function useRoutesFileEdit<T>(send: (changes: T) => Promise<unknown>) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: send,
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["routes"] }),
+        queryClient.invalidateQueries({ queryKey: ["executors"] }),
+        queryClient.invalidateQueries({ queryKey: ["events"] }),
+      ]),
+  });
+}
+
+/** PATCH /api/routes/{id}: a route's name and the executors it tries, in order. */
+export function useUpdateRoute(id: string) {
+  return useRoutesFileEdit(async (changes: RouteChanges) =>
+    unwrap(await api.PATCH("/api/routes/{id}", { params: { path: { id } }, body: changes })),
+  );
+}
+
+/** PATCH /api/executors/{id}: an executor's plan, skills and model. */
+export function useUpdateExecutor(id: string) {
+  return useRoutesFileEdit(async (changes: ExecutorChanges) =>
+    unwrap(await api.PATCH("/api/executors/{id}", { params: { path: { id } }, body: changes })),
+  );
+}
+
+/**
+ * PATCH /api/plans/{id} (the backend edits plans.yaml and works the forecasts out again), then
+ * reload everything: the plan's name and its spendable amounts show on every page.
+ */
+export function useUpdatePlan(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (changes: PlanChanges) =>
+      unwrap(await api.PATCH("/api/plans/{id}", { params: { path: { id } }, body: changes })),
+    onSuccess: () => queryClient.invalidateQueries(),
+  });
+}
+
+/** GET /api/collectors: how each usage source is doing, and whether it is switched on. */
 export function useCollectors() {
   return useQuery({
     queryKey: ["collectors"],
     queryFn: async () => unwrap(await api.GET("/api/collectors")),
+  });
+}
+
+/** Which switch to move: a whole collector, or one of its sources when `source` is given. */
+export interface CollectorSwitch {
+  collector: string;
+  source?: string;
+  enabled: boolean;
+}
+
+/** PATCH /api/collectors/{collector}[/sources/{source}]. The answer is every source's new state, shown at once. */
+export function useCollectorSwitch() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ collector, source, enabled }: CollectorSwitch) =>
+      source == null
+        ? unwrap(await api.PATCH("/api/collectors/{collector}", { params: { path: { collector } }, body: { enabled } }))
+        : unwrap(
+            await api.PATCH("/api/collectors/{collector}/sources/{source}", {
+              params: { path: { collector, source } },
+              body: { enabled },
+            }),
+          ),
+    onSuccess: (sources) => {
+      queryClient.setQueryData(["collectors"], sources);
+      return queryClient.invalidateQueries({ queryKey: ["events"] });
+    },
   });
 }
 

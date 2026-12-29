@@ -38,6 +38,10 @@ export type Run = components["schemas"]["Run"];
 export type WindowUsage = components["schemas"]["WindowUsage"];
 export type TaskEstimate = components["schemas"]["TaskEstimate"];
 export type UsageWindow = components["schemas"]["UsageWindow"];
+// The bodies of the Settings page's edits and switches.
+export type PlanChanges = components["schemas"]["PlanChanges"];
+export type RouteChanges = components["schemas"]["RouteChanges"];
+export type ExecutorChanges = components["schemas"]["ExecutorChanges"];
 
 /** A request that reached the backend (or the dev proxy) and came back with an error status. */
 export class ApiError extends Error {

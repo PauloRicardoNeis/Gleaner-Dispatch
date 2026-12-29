@@ -74,6 +74,9 @@ class ProviderCollectorTest {
     @Autowired
     EventRepository events;
 
+    @Autowired
+    CollectorSwitches switches;
+
     FakeSource best = new FakeSource("best", SampleSource.CLI);
     FakeSource fallback = new FakeSource("fallback", SampleSource.LOGS);
     /** Unique per test, so events left by other tests in the shared test database are not counted. */
@@ -83,7 +86,7 @@ class ProviderCollectorTest {
     @BeforeEach
     void createCollector() {
         collector = new ProviderCollector(name, "anthropic", List.of(best, fallback), plans, windows, events,
-                Clock.systemUTC());
+                switches, Clock.systemUTC());
         best.readings = List.of(new WindowReading("five_hour", null, 30, null, null));
         fallback.readings = List.of(new WindowReading("five_hour", null, 29, null, null));
     }
@@ -220,9 +223,50 @@ class ProviderCollectorTest {
     }
 
     @Test
+    void aSourceSwitchedOffIsSkippedAndABrokenOneIsForgotten() {
+        best.failure = new SourceException("sign-in expired");
+        collector.collect();
+        assertThat(collector.status().get(0).state()).isEqualTo(ProviderCollector.State.BROKEN);
+
+        collector.setSourceEnabled("best", false, null);
+        // Off shows at once, before the next tick, and without the old error.
+        ProviderCollector.SourceStatus off = collector.status().get(0);
+        assertThat(off.state()).isEqualTo(ProviderCollector.State.OFF);
+        assertThat(off.enabled()).isFalse();
+        assertThat(off.collectorEnabled()).isTrue();
+        assertThat(off.lastError()).isNull();
+        assertThat(collector.collect()).extracting(NewUsageSample::source).containsExactly(SampleSource.LOGS);
+        assertThat(best.reads).isEqualTo(1);
+
+        // On again and working: no "recovered" event, since nobody saw it broken in between.
+        best.failure = null;
+        collector.setSourceEnabled("best", true, null);
+        assertThat(collector.status().get(0).state()).isEqualTo(ProviderCollector.State.UNKNOWN);
+        assertThat(collector.collect()).extracting(NewUsageSample::source).containsExactly(SampleSource.CLI);
+        assertThat(eventMessages("source_recovered")).isEmpty();
+    }
+
+    @Test
+    void aCollectorSwitchedOffTriesNothing() {
+        collector.setEnabled(false, null);
+
+        assertThat(collector.collect()).isEmpty();
+        assertThat(best.reads).isZero();
+        assertThat(fallback.reads).isZero();
+        assertThat(collector.status()).allSatisfy(status -> {
+            assertThat(status.state()).isEqualTo(ProviderCollector.State.OFF);
+            assertThat(status.enabled()).isTrue();
+            assertThat(status.collectorEnabled()).isFalse();
+        });
+
+        collector.setEnabled(true, null);
+        assertThat(collector.collect()).hasSize(1);
+    }
+
+    @Test
     void aProviderWithoutAPlanCollectsNothing() {
         ProviderCollector noPlan = new ProviderCollector(name, "no-such-provider", List.of(best), plans, windows,
-                events, Clock.systemUTC());
+                events, switches, Clock.systemUTC());
 
         assertThat(noPlan.collect()).isEmpty();
         assertThat(best.reads).isZero();

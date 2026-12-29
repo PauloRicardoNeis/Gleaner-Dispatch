@@ -122,6 +122,27 @@ for (const { name, path, shows } of pages) {
   }
 }
 
+// The Settings page's own dialogs: each edit form, and the question before live mode.
+const settingsDialogs = [
+  { button: "Edit Claude Max 5x", dialog: "Edit Claude Max 5x", shows: "Percentile to trust" },
+  { button: "Edit route Code tasks", dialog: "Edit route Code tasks", shows: "Executors, best first" },
+  { button: "Edit executor codex-local", dialog: "Edit executor codex-local", shows: "Paid by" },
+  { button: "Switch to live…", dialog: "Switch to live?", shows: "From the next tick on" },
+];
+
+for (const { button, dialog, shows } of settingsDialogs) {
+  for (const [screen, size] of Object.entries(screens)) {
+    test(`settings, "${button}" (${screen})`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await page.goto("/settings");
+      await settle(page);
+      await page.getByRole("button", { name: button, exact: true }).click();
+      await expect(page.getByRole("dialog", { name: dialog }).getByText(shows, { exact: false }).first()).toBeVisible();
+      await check(page);
+    });
+  }
+}
+
 test("the command search (desktop)", async ({ page }) => {
   await page.goto("/");
   await settle(page);

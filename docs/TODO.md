@@ -95,6 +95,14 @@ Legend: `[x]` done, `[~]` built but not yet proven against the real provider or 
 - [x] The dashboard's API types were not regenerated after slice 7 (new optional run fields, `/api/estimates`)
 - [x] Any field of a task can be edited through the API, the command line and the dashboard (`PATCH /api/tasks/{id}`)
 - [x] Dashboard: "why now" of a run comes from the run id on its dispatch decision, and a run says whether it was started by hand
+- [x] Dashboard: the Settings page edits what it shows. Plans (name, cost, caution) and routes and executors are
+      written into `plans.yaml` and `routes.yaml` in place, comments kept (`PATCH /api/plans/{id}`,
+      `/api/routes/{id}`, `/api/executors/{id}`); dry run or live and the collectors' switches are stored in the
+      database (`POST /api/dispatch/mode`, `PATCH /api/collectors/…`). Tried by hand against a throw-away
+      backend on Windows. The Settings pictures of the visual tests still have to be made anew in the
+      Playwright container (frontend/visual/README.md)
+- [ ] Settings page: adding and removing plans, windows, routes and executors is still done in the files by hand
+- [ ] The command line has no `mode` command and no collector switches yet (the API has both)
 - [x] Dashboard: Storybook entries and visual regression tests (step 10 of the UI implementation plan; frontend/visual/README.md)
 - [ ] Dashboard: a light theme. A draft exists only in the catalogue (`src/theme/tokens.css`), waiting for a design review
 - [x] Dashboard: automated accessibility checks (axe-core, WCAG 2.2 A/AA) of every page in CI; frontend/a11y/README.md

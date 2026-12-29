@@ -1,4 +1,5 @@
-# Executors and routes. Edited by hand; the backend re-reads this file on startup and on every tick.
+# Executors and routes. Edited by hand (the backend re-reads this file on startup and on every tick)
+# or on the dashboard's Settings page, which changes values in place and leaves these comments alone.
 # The full reference is in docs/tasks.md.
 
 # An executor is a tool that can do a task, paid by one plan from plans.yaml.

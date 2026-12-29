@@ -37,6 +37,8 @@ gleaner:
   collectors:
     # Usage is read automatically on every tick. Each provider has a list of sources, best first;
     # see docs/collectors.md. A provider you are not signed in to on this computer is skipped quietly.
+    # "enabled: false" here removes a collector or a source for good. To switch one off and on
+    # while the app runs, leave it true and use the dashboard's Settings page.
     claude:
       enabled: true
       # First source: start the claude CLI and ask it for its usage (get_usage over stream-json; no
@@ -116,6 +118,8 @@ gleaner:
     # dry-run: only write "would run X on Y" to the event log and the decision table, start nothing.
     # live: start the chosen tasks on the runner, which launches real agents that spend real quota.
     # Read "Switching to live mode" in docs/dispatch.md first.
+    # This is the mode the app starts in. Once you switch on the dashboard's Settings page, that
+    # choice is stored in the database and wins over this line, also after a restart.
     mode: dry-run
     # A plan's shorter windows (the 5-hour cap inside the weekly one) must each have at least this
     # much spendable, in percent of that window, before the plan gets any work.

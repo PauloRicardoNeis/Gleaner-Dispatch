@@ -19,7 +19,11 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 import com.gleanerdispatch.backlog.TaskConflictException;
 import com.gleanerdispatch.backlog.TaskNotFoundException;
+import com.gleanerdispatch.backlog.UnknownExecutorException;
 import com.gleanerdispatch.backlog.UnknownRouteException;
+import com.gleanerdispatch.config.ConfigConflictException;
+import com.gleanerdispatch.runner.collectors.UnknownCollectorException;
+import com.gleanerdispatch.usage.UnknownPlanException;
 import com.gleanerdispatch.usage.UnknownWindowException;
 
 import jakarta.validation.ConstraintViolation;
@@ -36,9 +40,15 @@ import jakarta.validation.Path;
 @RestControllerAdvice
 public class ApiExceptionHandler {
 
-    @ExceptionHandler(UnknownWindowException.class)
-    ProblemDetail unknownWindow(UnknownWindowException e) {
+    @ExceptionHandler({ UnknownWindowException.class, UnknownPlanException.class, UnknownCollectorException.class })
+    ProblemDetail usageNotFound(RuntimeException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
+    }
+
+    /** A config file that has a mistake, or cannot be changed safely: nothing was written. */
+    @ExceptionHandler(ConfigConflictException.class)
+    ProblemDetail configConflict(ConfigConflictException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
@@ -46,7 +56,7 @@ public class ApiExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
     }
 
-    @ExceptionHandler({ TaskNotFoundException.class, UnknownRouteException.class })
+    @ExceptionHandler({ TaskNotFoundException.class, UnknownRouteException.class, UnknownExecutorException.class })
     ProblemDetail backlogNotFound(RuntimeException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
     }
